@@ -11,6 +11,7 @@ SelectionMenu.py  -  Rhino 7 (Windows / Mac), IronPython 2.7 + Eto
     _-RunPythonScript "C:\\RhinoScripts\\SelectionMenu.py"
 """
 import Rhino
+Rhino.RhinoApp.WriteLine("SelectionMenu: file loaded")
 import scriptcontext as sc
 import Eto.Forms as forms
 import Eto.Drawing as drawing
@@ -121,13 +122,19 @@ DEBUG = True
 STICKY_KEY = "SelectionMenu.state"
 # Bump when the script changes, so running a new copy replaces an older one
 # that is still active instead of just switching it off.
-VERSION = 4
+VERSION = 5
 
 
 def _log(msg):
     # print() does not reach the command line once the script has finished,
-    # so event handlers must write through RhinoApp.
-    Rhino.RhinoApp.WriteLine("SelectionMenu: " + msg)
+    # so event handlers must write through RhinoApp. While the script itself
+    # runs, print() also shows in the EditPythonScript output pane.
+    text = "SelectionMenu: " + msg
+    Rhino.RhinoApp.WriteLine(text)
+    try:
+        print(text)
+    except Exception:
+        pass
 
 
 def _debug(msg):
@@ -408,4 +415,15 @@ def main():
 
 # Called unconditionally: RunPythonScript does not always run the file with
 # __name__ == "__main__", which silently skipped main() before.
-main()
+try:
+    main()
+    if DEBUG:
+        st_now = sc.sticky.get(STICKY_KEY)
+        Rhino.UI.Dialogs.ShowMessage(
+            "SelectionMenu version {0}: {1}".format(
+                VERSION, "ON" if st_now is not None else "OFF"),
+            "SelectionMenu")
+except Exception:
+    import traceback
+    _log("error:\n" + traceback.format_exc())
+    Rhino.UI.Dialogs.ShowMessage(traceback.format_exc(), "SelectionMenu error")
