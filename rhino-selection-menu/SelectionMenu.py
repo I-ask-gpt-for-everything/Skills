@@ -112,9 +112,24 @@ MENU = [
     ]),
 ]
 
+# Γράφει στη γραμμή εντολών τι κάνει το script (χρήσιμο αν κάτι δεν δουλεύει).
+# Βάλε False όταν όλα δουλεύουν σωστά.
+DEBUG = True
+
 # ==========================================================================
 
 STICKY_KEY = "SelectionMenu.state"
+
+
+def _log(msg):
+    # print() does not reach the command line once the script has finished,
+    # so event handlers must write through RhinoApp.
+    Rhino.RhinoApp.WriteLine("SelectionMenu: " + msg)
+
+
+def _debug(msg):
+    if DEBUG:
+        _log(msg)
 
 
 def _kind_of(obj):
@@ -175,6 +190,19 @@ def _clamp_to_screen(form):
         pass
 
 
+def _cell(control, scale_width=False):
+    cell = forms.TableCell()
+    cell.Control = control
+    cell.ScaleWidth = scale_width
+    return cell
+
+
+def _single_cell_row(control):
+    row = forms.TableRow()
+    row.Cells.Add(_cell(control, True))
+    return row
+
+
 def _build_form(st, kinds, count):
     form = forms.Form()
     form.Title = u"Επιλογές ({0})".format(count)
@@ -182,6 +210,7 @@ def _build_form(st, kinds, count):
     form.Minimizable = False
     form.Maximizable = False
     form.ShowInTaskbar = False
+    form.Topmost = True
     form.Padding = drawing.Padding(6)
 
     def on_click(macro):
@@ -190,16 +219,18 @@ def _build_form(st, kinds, count):
             _close_form(st)
         return handler
 
-    layout = forms.DynamicLayout()
-    layout.Spacing = drawing.Size(4, 4)
+    # Only plain constructors + properties are used below: IronPython can
+    # pick the wrong Eto overload (or fail) when passing None / params arrays.
+    outer = forms.TableLayout()
+    outer.Spacing = drawing.Size(4, 4)
 
     for kind, title, items in MENU:
         if kind != "common" and kind not in kinds:
             continue
         header = forms.Label()
         header.Text = title
-        header.Font = drawing.SystemFonts.Bold()
-        layout.AddRow(header)
+        header.Font = drawing.Font(drawing.SystemFont.Bold)
+        outer.Rows.Add(_single_cell_row(header))
 
         table = forms.TableLayout()
         table.Spacing = drawing.Size(3, 3)
@@ -211,18 +242,18 @@ def _build_form(st, kinds, count):
                 btn.Text = label
                 btn.ToolTip = macro
                 btn.Click += on_click(macro)
-                row.Cells.Add(forms.TableCell(btn, True))
+                row.Cells.Add(_cell(btn, True))
             for _ in range(COLUMNS - len(chunk)):
-                row.Cells.Add(forms.TableCell(None, True))
+                row.Cells.Add(_cell(forms.Label(), True))
             table.Rows.Add(row)
-        layout.AddRow(table)
+        outer.Rows.Add(_single_cell_row(table))
 
     off = forms.LinkButton()
     off.Text = u"Απενεργοποίηση μενού"
     off.Click += lambda s, e: _disable(st)
-    layout.AddRow(off)
+    outer.Rows.Add(_single_cell_row(off))
 
-    form.Content = layout
+    form.Content = outer
 
     def on_key(sender, e):
         if e.Key == forms.Keys.Escape:
@@ -241,24 +272,32 @@ def _show_menu(st):
     _close_form(st)
     doc = Rhino.RhinoDoc.ActiveDoc
     if doc is None:
+        _debug("no active document")
         return
     objs = list(doc.Objects.GetSelectedObjects(False, False))
     if not objs:
+        _debug("nothing selected, menu closed")
         return
     kinds = set(_kind_of(o) for o in objs)
+    _debug("building menu for {0} object(s): {1}".format(
+        len(objs), ", ".join(sorted(k for k in kinds if k)) or "other"))
 
     form = _build_form(st, kinds, len(objs))
-    form.Owner = Rhino.UI.RhinoEtoApp.MainWindow
     try:
-        # Keep keyboard focus in Rhino so typing commands still works.
-        form.ShowActivated = False
-    except Exception:
-        pass
+        form.Owner = Rhino.UI.RhinoEtoApp.MainWindow
+    except Exception as ex:
+        _debug("could not set owner window: {0}".format(ex))
     pos = forms.Mouse.Position
     form.Location = drawing.Point(int(pos.X) + 16, int(pos.Y) + 16)
     form.Show()
     _clamp_to_screen(form)
     st["form"] = form
+    _debug("menu shown at {0},{1}".format(form.Location.X, form.Location.Y))
+    try:
+        # Give keyboard focus back to Rhino so typing commands still works.
+        Rhino.RhinoApp.SetFocusToMainWindow()
+    except Exception:
+        pass
 
 
 # ------------------------------ events ------------------------------------
@@ -268,12 +307,17 @@ def _make_handlers(st):
         def wrapped(sender, e):
             try:
                 fn(e)
-            except Exception as ex:
-                print("SelectionMenu error: {0}".format(ex))
+            except Exception:
+                import traceback
+                _log("error:\n" + traceback.format_exc())
         return wrapped
 
     def on_select(e):
-        if _selection_allowed(st) and _modifier_ok():
+        allowed = _selection_allowed(st) and _modifier_ok()
+        _debug("selection event (command: {0}) -> {1}".format(
+            st["cmd_stack"][-1] if st["cmd_stack"] else "none",
+            "menu" if allowed else "ignored"))
+        if allowed:
             st["pending"] = True
 
     def on_deselect(e):
@@ -282,7 +326,7 @@ def _make_handlers(st):
             st["pending"] = True
 
     def on_begin_command(e):
-        name = e.CommandEnglishName
+        name = e.CommandEnglishName or ""
         st["cmd_stack"].append(name)
         if not any(name.startswith(p) for p in ALLOWED_COMMAND_PREFIXES):
             _close_form(st)
@@ -292,12 +336,16 @@ def _make_handlers(st):
             st["cmd_stack"].pop()
 
     def on_idle(e):
-        if st["cmd_stack"] or Rhino.Commands.Command.InCommand():
+        if Rhino.Commands.Command.InCommand():
             return
+        # No command is running: drop anything left over from unmatched
+        # Begin/EndCommand events so the menu can never get stuck.
+        del st["cmd_stack"][:]
         macro = st["queued"]
         if macro:
             st["queued"] = None
             st["pending"] = False
+            _debug("running " + macro)
             Rhino.RhinoApp.RunScript(macro, True)
             return
         if st["pending"]:
@@ -337,7 +385,7 @@ def _disable(st):
     _close_form(st)
     if sc.sticky.get(STICKY_KEY) is st:
         del sc.sticky[STICKY_KEY]
-    print("SelectionMenu: OFF")
+    _log("OFF")
 
 
 def main():
@@ -346,8 +394,7 @@ def main():
         _disable(st)
     else:
         _enable()
-        print("SelectionMenu: ON - select objects to open the menu "
-              "(run again to turn off)")
+        _log("ON - select objects to open the menu (run again to turn off)")
 
 
 if __name__ == "__main__":
