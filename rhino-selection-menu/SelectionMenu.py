@@ -11,7 +11,6 @@ SelectionMenu.py  -  Rhino 7 (Windows / Mac), IronPython 2.7 + Eto
     _-RunPythonScript "C:\\RhinoScripts\\SelectionMenu.py"
 """
 import Rhino
-Rhino.RhinoApp.WriteLine("SelectionMenu: file loaded")
 import scriptcontext as sc
 import Eto.Forms as forms
 import Eto.Drawing as drawing
@@ -115,14 +114,14 @@ MENU = [
 
 # Γράφει στη γραμμή εντολών τι κάνει το script (χρήσιμο αν κάτι δεν δουλεύει).
 # Βάλε False όταν όλα δουλεύουν σωστά.
-DEBUG = True
+DEBUG = False
 
 # ==========================================================================
 
 STICKY_KEY = "SelectionMenu.state"
 # Bump when the script changes, so running a new copy replaces an older one
 # that is still active instead of just switching it off.
-VERSION = 5
+VERSION = 6
 
 
 def _log(msg):
@@ -417,12 +416,6 @@ def main():
 # __name__ == "__main__", which silently skipped main() before.
 try:
     main()
-    if DEBUG:
-        st_now = sc.sticky.get(STICKY_KEY)
-        Rhino.UI.Dialogs.ShowMessage(
-            "SelectionMenu version {0}: {1}".format(
-                VERSION, "ON" if st_now is not None else "OFF"),
-            "SelectionMenu")
 except Exception:
     import traceback
     _log("error:\n" + traceback.format_exc())
