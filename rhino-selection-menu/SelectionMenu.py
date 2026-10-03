@@ -16,7 +16,7 @@ backslash-u escapes.
 import Rhino
 # First thing the file does, so the command line shows the script was
 # actually read (a wrong path fails without any message).
-Rhino.RhinoApp.WriteLine("SelectionMenu: loading version 8")
+Rhino.RhinoApp.WriteLine("SelectionMenu: loading version 9")
 try:
     import scriptcontext as sc
     import Eto.Forms as forms
@@ -132,19 +132,13 @@ DEBUG = False
 STICKY_KEY = "SelectionMenu.state"
 # Bump when the script changes, so running a new copy replaces an older one
 # that is still active instead of just switching it off.
-VERSION = 8
+VERSION = 9
 
 
 def _log(msg):
     # print() does not reach the command line once the script has finished,
-    # so event handlers must write through RhinoApp. While the script itself
-    # runs, print() also shows in the EditPythonScript output pane.
-    text = "SelectionMenu: " + msg
-    Rhino.RhinoApp.WriteLine(text)
-    try:
-        print(text)
-    except Exception:
-        pass
+    # so event handlers must write through RhinoApp.
+    Rhino.RhinoApp.WriteLine("SelectionMenu: " + msg)
 
 
 def _debug(msg):
