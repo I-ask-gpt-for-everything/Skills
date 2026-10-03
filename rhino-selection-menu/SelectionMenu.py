@@ -119,6 +119,9 @@ DEBUG = True
 # ==========================================================================
 
 STICKY_KEY = "SelectionMenu.state"
+# Bump when the script changes, so running a new copy replaces an older one
+# that is still active instead of just switching it off.
+VERSION = 3
 
 
 def _log(msg):
@@ -362,7 +365,8 @@ def _make_handlers(st):
 
 
 def _enable():
-    st = {"form": None, "pending": False, "queued": None, "cmd_stack": []}
+    st = {"form": None, "pending": False, "queued": None, "cmd_stack": [],
+          "version": VERSION}
     h = _make_handlers(st)
     st["handlers"] = h
     Rhino.RhinoDoc.SelectObjects += h["select"]
@@ -374,7 +378,7 @@ def _enable():
     sc.sticky[STICKY_KEY] = st
 
 
-def _disable(st):
+def _disable(st, quiet=False):
     h = st["handlers"]
     Rhino.RhinoDoc.SelectObjects -= h["select"]
     Rhino.RhinoDoc.DeselectObjects -= h["deselect"]
@@ -385,16 +389,21 @@ def _disable(st):
     _close_form(st)
     if sc.sticky.get(STICKY_KEY) is st:
         del sc.sticky[STICKY_KEY]
-    _log("OFF")
+    if not quiet:
+        _log("OFF")
 
 
 def main():
     st = sc.sticky.get(STICKY_KEY)
-    if st is not None:
+    if st is not None and st.get("version") == VERSION:
         _disable(st)
-    else:
-        _enable()
-        _log("ON - select objects to open the menu (run again to turn off)")
+        return
+    if st is not None:
+        _disable(st, quiet=True)
+        _log("replaced an older running version")
+    _enable()
+    _log("ON (version {0}, debug {1}) - select objects to open the menu, "
+         "run again to turn off".format(VERSION, "on" if DEBUG else "off"))
 
 
 if __name__ == "__main__":
