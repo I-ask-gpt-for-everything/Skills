@@ -48,7 +48,6 @@ _-RunPythonScript "C:\RhinoScripts\SelectionMenu.py"
 - `COLUMNS`: πόσα κουμπιά ανά γραμμή.
 - `REQUIRE_MODIFIER`: αν το παράθυρο βγαίνει σε κάθε επιλογή και σε ενοχλεί, βάλε `"alt"`, `"shift"` ή
   `"ctrl"`. Τότε θα εμφανίζεται μόνο όταν κρατάς αυτό το πλήκτρο την ώρα της επιλογής.
-
 - `DEBUG`: όταν είναι `True`, το script γράφει στη γραμμή εντολών τι κάνει, π.χ. `selection event`
   ή `menu shown at ...`. Βάλε `False` όταν όλα δουλεύουν σωστά.
 
