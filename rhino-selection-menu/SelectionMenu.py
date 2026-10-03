@@ -1,19 +1,22 @@
-# -*- coding: utf-8 -*-
 """
 SelectionMenu.py  -  Rhino 7 (Windows / Mac), IronPython 2.7 + Eto
 
-Ανοίγει ένα μικρό παράθυρο με εντολές (ExtrudeSrf, Scale2D, ...) δίπλα στον
-κέρσορα κάθε φορά που επιλέγεις αντικείμενα. Οι επιλογές αλλάζουν ανάλογα με
-τον τύπο της επιλογής (επιφάνεια, πολυεπιφάνεια, καμπύλη, mesh, SubD).
+Shows a small window with commands (ExtrudeSrf, Scale2D, ...) next to the
+cursor whenever objects are selected. The buttons depend on what is selected
+(surface, polysurface, curve, mesh, SubD).
 
-Η εντολή λειτουργεί ως διακόπτης: την τρέχεις μία φορά -> ON, ξανά -> OFF.
+The command is a toggle: run it once -> ON, run it again -> OFF.
 
-    _-RunPythonScript "C:\\RhinoScripts\\SelectionMenu.py"
+The file is kept pure ASCII on purpose, in case _-RunPythonScript reads it
+with a different encoding than the editor does. Greek labels are written as
+backslash-u escapes.
+
+    _-RunPythonScript "C:\\path\\to\\SelectionMenu.py"
 """
 import Rhino
 # First thing the file does, so the command line shows the script was
 # actually read (a wrong path fails without any message).
-Rhino.RhinoApp.WriteLine("SelectionMenu: loading version 7")
+Rhino.RhinoApp.WriteLine("SelectionMenu: loading version 8")
 try:
     import scriptcontext as sc
     import Eto.Forms as forms
@@ -30,26 +33,27 @@ except ImportError:
     SubD = None
 
 
-# =============================== ΡΥΘΜΙΣΕΙΣ ===============================
+# ================================ SETTINGS ================================
 
-# Πόσα κουμπιά ανά γραμμή.
+# Buttons per row.
 COLUMNS = 3
 
-# Αν θες το παράθυρο να βγαίνει ΜΟΝΟ όταν κρατάς πατημένο ένα πλήκτρο
-# την ώρα της επιλογής: None (πάντα), "shift", "ctrl" ή "alt".
+# Show the window ONLY while this key is held during selection:
+# None (always), "shift", "ctrl" or "alt".
 REQUIRE_MODIFIER = None
 
-# Εντολές επιλογής (SelAll, SelCrv, SelLast, Invert, ...) που επιτρέπεται
-# να ανοίξουν το μενού. Όλες οι άλλες εντολές το αγνοούν, ώστε να μη
-# βγαίνει το παράθυρο ενώ επιλέγεις αντικείμενα μέσα σε μια εντολή.
+# Selection commands (SelAll, SelCrv, SelLast, Invert, ...) that may open the
+# menu. Selections made inside any other command are ignored, so the window
+# does not pop up while picking objects for e.g. Move.
 ALLOWED_COMMAND_PREFIXES = ("Sel", "Invert")
 
-# Το μενού. Κάθε ενότητα: (τύπος, τίτλος, [(κείμενο κουμπιού, macro), ...])
-# Τύποι: "surface", "polysurface", "curve", "mesh", "subd", "common".
-# Η ενότητα "common" εμφανίζεται πάντα. Το macro είναι ό,τι θα έγραφες στη
-# γραμμή εντολών (με "_" μπροστά ώστε να δουλεύει σε κάθε γλώσσα του Rhino).
+# The menu. Each section: (type, title, [(button text, macro), ...])
+# Types: "surface", "polysurface", "curve", "mesh", "subd", "common".
+# "common" is always shown. A macro is what you would type on the command
+# line ("_" prefix so it works in every Rhino language). Titles may be plain
+# English text, e.g. "Surface".
 MENU = [
-    ("surface", u"Επιφάνεια", [
+    ("surface", u"\u0395\u03c0\u03b9\u03c6\u03ac\u03bd\u03b5\u03b9\u03b1", [  # Surface
         ("ExtrudeSrf", "_ExtrudeSrf"),
         ("OffsetSrf", "_OffsetSrf"),
         ("Flip", "_Flip"),
@@ -60,7 +64,7 @@ MENU = [
         ("DupBorder", "_DupBorder"),
         ("ExtractIsocurve", "_ExtractIsocurve"),
     ]),
-    ("polysurface", u"Πολυεπιφάνεια / Στερεό", [
+    ("polysurface", u"\u03a0\u03bf\u03bb\u03c5\u03b5\u03c0\u03b9\u03c6\u03ac\u03bd\u03b5\u03b9\u03b1 / \u03a3\u03c4\u03b5\u03c1\u03b5\u03cc", [  # Polysurface / Solid
         ("ExtrudeSrf", "_ExtrudeSrf"),
         ("Cap", "_Cap"),
         ("FilletEdge", "_FilletEdge"),
@@ -71,7 +75,7 @@ MENU = [
         ("Explode", "_Explode"),
         ("DupEdge", "_DupEdge"),
     ]),
-    ("curve", u"Καμπύλη", [
+    ("curve", u"\u039a\u03b1\u03bc\u03c0\u03cd\u03bb\u03b7", [  # Curve
         ("ExtrudeCrv", "_ExtrudeCrv"),
         ("Offset", "_Offset"),
         ("Revolve", "_Revolve"),
@@ -102,7 +106,7 @@ MENU = [
         ("RemoveCrease", "_RemoveCrease"),
         ("InsertEdge", "_InsertEdge"),
     ]),
-    ("common", u"Γενικά", [
+    ("common", u"\u0393\u03b5\u03bd\u03b9\u03ba\u03ac", [  # General
         ("Move", "_Move"),
         ("Copy", "_Copy"),
         ("Rotate", "_Rotate"),
@@ -120,8 +124,7 @@ MENU = [
     ]),
 ]
 
-# Γράφει στη γραμμή εντολών τι κάνει το script (χρήσιμο αν κάτι δεν δουλεύει).
-# Βάλε False όταν όλα δουλεύουν σωστά.
+# Write what the script is doing to the command line (for troubleshooting).
 DEBUG = False
 
 # ==========================================================================
@@ -129,7 +132,7 @@ DEBUG = False
 STICKY_KEY = "SelectionMenu.state"
 # Bump when the script changes, so running a new copy replaces an older one
 # that is still active instead of just switching it off.
-VERSION = 7
+VERSION = 8
 
 
 def _log(msg):
@@ -222,7 +225,8 @@ def _single_cell_row(control):
 
 def _build_form(st, kinds, count):
     form = forms.Form()
-    form.Title = u"Επιλογές ({0})".format(count)
+    # "Options (n)"
+    form.Title = u"\u0395\u03c0\u03b9\u03bb\u03bf\u03b3\u03ad\u03c2 ({0})".format(count)
     form.Resizable = False
     form.Minimizable = False
     form.Maximizable = False
@@ -266,7 +270,8 @@ def _build_form(st, kinds, count):
         outer.Rows.Add(_single_cell_row(table))
 
     off = forms.LinkButton()
-    off.Text = u"Απενεργοποίηση μενού"
+    # "Turn menu off"
+    off.Text = u"\u0391\u03c0\u03b5\u03bd\u03b5\u03c1\u03b3\u03bf\u03c0\u03bf\u03af\u03b7\u03c3\u03b7 \u03bc\u03b5\u03bd\u03bf\u03cd"
     off.Click += lambda s, e: _disable(st)
     outer.Rows.Add(_single_cell_row(off))
 

@@ -41,7 +41,7 @@ _-RunPythonScript "C:\RhinoScripts\SelectionMenu.py"
 
 ## Προσαρμογή
 
-Άνοιξε το `SelectionMenu.py` (π.χ. με `EditPythonScript`) και άλλαξε την ενότητα **ΡΥΘΜΙΣΕΙΣ** στην αρχή:
+Άνοιξε το `SelectionMenu.py` (π.χ. με `EditPythonScript`) και άλλαξε την ενότητα **SETTINGS** στην αρχή:
 
 - `MENU`: πρόσθεσε, αφαίρεσε ή άλλαξε σειρά στις εντολές. Κάθε κουμπί είναι `("Κείμενο", "macro")`,
   π.χ. `("Contour 1m", "_Contour _Pause 0,0,0 0,0,1 1 _Enter")`.
