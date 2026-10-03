@@ -11,10 +11,18 @@ SelectionMenu.py  -  Rhino 7 (Windows / Mac), IronPython 2.7 + Eto
     _-RunPythonScript "C:\\RhinoScripts\\SelectionMenu.py"
 """
 import Rhino
-import scriptcontext as sc
-import Eto.Forms as forms
-import Eto.Drawing as drawing
-from Rhino.Geometry import Brep, Extrusion, Curve, Mesh
+# First thing the file does, so the command line shows the script was
+# actually read (a wrong path fails without any message).
+Rhino.RhinoApp.WriteLine("SelectionMenu: loading version 7")
+try:
+    import scriptcontext as sc
+    import Eto.Forms as forms
+    import Eto.Drawing as drawing
+    from Rhino.Geometry import Brep, Extrusion, Curve, Mesh
+except Exception:
+    import traceback
+    Rhino.RhinoApp.WriteLine("SelectionMenu: import error:\n" + traceback.format_exc())
+    raise
 
 try:
     from Rhino.Geometry import SubD
@@ -121,7 +129,7 @@ DEBUG = False
 STICKY_KEY = "SelectionMenu.state"
 # Bump when the script changes, so running a new copy replaces an older one
 # that is still active instead of just switching it off.
-VERSION = 6
+VERSION = 7
 
 
 def _log(msg):
