@@ -121,7 +121,7 @@ DEBUG = True
 STICKY_KEY = "SelectionMenu.state"
 # Bump when the script changes, so running a new copy replaces an older one
 # that is still active instead of just switching it off.
-VERSION = 3
+VERSION = 4
 
 
 def _log(msg):
@@ -406,5 +406,6 @@ def main():
          "run again to turn off".format(VERSION, "on" if DEBUG else "off"))
 
 
-if __name__ == "__main__":
-    main()
+# Called unconditionally: RunPythonScript does not always run the file with
+# __name__ == "__main__", which silently skipped main() before.
+main()
