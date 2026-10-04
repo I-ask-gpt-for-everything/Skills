@@ -35,18 +35,18 @@ description: >-
 | # | Στάδιο | Αρχείο | Υπάρχον εργαλείο |
 |---|--------|--------|------------------|
 | 0 | Παραλαβή υλικού / έναρξη έργου | `stages/00-intake.md` | — |
-| 1 | Αποτύπωση (DXF) | `stages/01-survey-dxf.md` | ⏳ λείπει |
+| 1 | Αποτύπωση (DXF) | `stages/01-survey-dxf.md` | ✅ Cad-to-Offer doctor · ⏳ scripts |
 | 2 | Ανάπτυξη ιδεών / προσχέδιο (concept) | `stages/02-concept.md` | `proto-nbp-prompt` (AI εικόνες) |
 | 3 | Master plan | `stages/03-masterplan.md` | — |
 | 4 | Φυτευτικό, ταμπέλες, φωτογραφικός κατάλογος | `stages/04-planting.md` | ⏳ ονοματοδοσία, 3D φυτά |
-| 5 | Άρδευση (χλοοτάπητας, φυτά) | `stages/05-irrigation.md` | — |
+| 5 | Άρδευση (χλοοτάπητας, φυτά) | `stages/05-irrigation.md` | ✅ Cad-to-Offer (ποσότητες) |
 | 6 | Φωτισμός | `stages/06-lighting.md` | — |
 | 7 | Αρχιτεκτονικά (κουζίνα, καθιστικά, πλακοστρώσεις, σκάλες, πέργκολες) | `stages/07-architectural.md` | — |
 | 8 | Χάραξη | `stages/08-stakeout.md` | ✅ `moasure-stakeout` |
 | 9 | 3D στο Rhino 7 μέσω script | `stages/09-rhino-3d.md` | ⏳ λείπει |
 | 10 | Παρουσίαση: renders, τεχνική περιγραφή | `stages/10-presentation.md` | ✅ `proto-nbp-prompt` |
 | 11 | Οδηγίες φροντίδας και διαχείρισης | `stages/11-care-guide.md` | — |
-| 12 | Προϋπολογισμός και προσφορά πελάτη | `stages/12-budget-offer.md` | — |
+| 12 | Προϋπολογισμός και προσφορά πελάτη | `stages/12-budget-offer.md` | ✅ Cad-to-Offer |
 
 Η πλήρης λίστα εργαλείων, με το τι υπάρχει και τι λείπει, είναι στο `ΑΠΟΓΡΑΦΗ_ΕΡΓΑΛΕΙΩΝ.md`.
 Όταν ένα στάδιο έχει δικό του skill (π.χ. `moasure-stakeout`), **χρησιμοποίησε εκείνο το skill**.

@@ -1,7 +1,7 @@
 # Στάδιο 2 — Ανάπτυξη ιδεών / προσχέδιο (concept)
 
 **Προεπιλεγμένος τρόπος:** ΕΛΕΓΧΟΣ  
-**Εργαλεία:** ✅ `proto-nbp-prompt`
+**Εργαλεία:** ✅ `proto-nbp-prompt` · ✅ `Cad-to-Offer/spikes/garden_viz` + `docs/garden/ARCHETYPES.md`
 
 ## Είσοδοι
 DXF αποτύπωσης, brief πελάτη, δεδομένα τόπου, φωτογραφίες, αναφορές στυλ.
