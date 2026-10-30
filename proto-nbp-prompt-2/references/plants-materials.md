@@ -132,19 +132,19 @@ Say it once, in one plain line in the chat language, in the reply where they fir
 | πέτρα Πηλίου | thin grey to grey-green split schist slabs (unverified) |
 | ξερολιθιά, λιθοδομή | dry-stone wall of rough local stone; mortared rubble wall, recessed joints |
 | πεζούλες | slope cut into planted terraces held by low dry-stone walls |
-| βοτσαλωτό | dark and light sea pebbles set on edge in patterns |
+| patterned pebble paving | dark and light sea pebbles set on edge in patterns |
 | πατητή τσιμεντοκονία | seamless matte hand-trowelled cement, soft trowel marks, no joints |
 | κυβόλιθοι, πλάκες | concrete paving blocks; large slabs with narrow joints (give size and colour) |
 | χαλίκι, γαρμπίλι, βότσαλα | gravel by type and colour (rounded beige pea gravel, white marble chips, grey crushed stone); small angular gravel; smooth beach pebbles |
 | μάρμαρο Διονύσου, Θάσου | honed white to light-grey marble with fine veins; snow-white crystalline marble |
 | καλαμωτή, πέργκολα | reed matting casting striped shade; pergola of timber, black steel or aluminium louvres (βιοκλιματική) |
 | deck | hardwood boards weathering to silver-grey; συνθετικό: even composite boards with fine grooves |
-| ζαρντινιέρα, γλάστρα, πιθάρι | trough planter, pot, large terracotta jar (Konipot products: references/konipot.md) |
+| planter, pot, jar | trough planter, pot, large terracotta jar |
 | ασβεστωμένος τοίχος, σοβάς | whitewashed lime plaster with soft uneven edges; rendered wall (say the colour) |
 
 ## 5. Places
 
-Keep the project's real place, also outside Greece. When none is given, name a Greek place rather than "Mediterranean villa"; studio shots name none. Islands and coastal Attica are dry and windy; Pelion is green, with cold winters.
+Keep the project's real place, also outside Greece. When none is given, name a Greek place rather than "Mediterranean villa". Islands and coastal Attica are dry and windy; Pelion is green, with cold winters.
 
 | Place | What the camera sees |
 |---|---|

@@ -3,8 +3,7 @@ Read this when a result came back wrong or the user complains.
 
 # Failures and fixes
 
-Build the fix into the next prompt. A "Not:" line names only a defect the last picture showed, never in a ΠΟΡΟΛΙΘΟΣ
-or ΛΕΙΑ prompt.
+Build the fix into the next prompt. A "Not:" line names only a defect the last picture showed.
 
 | Symptom | Fix in the next prompt |
 |---|---|
@@ -12,8 +11,6 @@ or ΛΕΙΑ prompt.
 | CGI or plastic look («σαν 3D») | drop quality words ("8K", "stunning"); documentary register, grounding, soft handcrafted edges [02, 03] |
 | Fake plants («πλαστικά») | botanical name, visible cue, size and season state per plant; only plants that should appear [02] |
 | Cement shows stones («χαλίκια») | the texture close-up by its header number, "MATCH Image [n] EXACTLY", exact sizes [01, 03] |
-| ΓΡΑΜΜΙΚΗ lines vertical | the locked ΓΡΑΜΜΙΚΗ wording and its Not line (konipot.md) |
-| ΒΟΤΣΑΛΟ looks like pebbles | drop organic scene words; the locked wording and Not line; a built setting only in a new catalogue scene [03] |
 | The finish shines («γυαλίζει») | "raw unsealed cement, dry matte surface" |
 | A logo on the product | remove every brand name; "plain unmarked faces" |
 | The house changed in an edit («άλλαξε το σπίτι») | cut words; **lock** "everything outside these changes exactly as in Image [n], including the house, walls, roof, camera position and framing"; name the area that changes [03] |

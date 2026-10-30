@@ -12,10 +12,9 @@ Give directions relative to the frame ("from the left"); the model cannot know w
 - Edit or fix (E, F): **lock** the base image's light and shadows as "the photo's light", with no sun direction or
   time of day: a direction misread from the photo becomes an instruction, and the model redraws the shadows to
   match it. Describe new light only when the user asks for it.
-- Catalogue scene (S): the evening **transition moment** with string lights, a winning catalogue pattern [02].
 - Conversion (C): a top-down plan gets soft late-morning daylight with short shadows; other views late-afternoon
   low sun or bright overcast (inference).
-- Diagram or board (D): soft natural daylight. Product studio (P): the studio row.
+- Diagram or board (D): soft natural daylight.
 
 ## Light moments (paste-ready)
 
@@ -30,7 +29,6 @@ Paste only what the view shows: a top-down view has no sky; drop the horizon ban
 | Dusk transition | dusk, the short window when daylight and artificial light balance: deep-blue sky[ with a pale band on the horizon: only when the view shows the horizon], [the lights the picture shows or the user asked for] just switched on, not yet dominant, walls and planters still readable in the last daylight |
 | Night (only if the user insists [03]) | night, lit only by the garden's own fixtures, those the picture shows or the user asked for: [warm string lights over the pergola, a wall lantern by the door] |
 | Diagrams, boards | soft natural daylight, subtle soft shadows |
-| Studio | soft key light from the left at 45°, gentle fill from the right, soft shadow falling to the right |
 
 ## Evening version of a picture
 
@@ -70,8 +68,8 @@ that go, leaves that drop, a lawn that browns): a plant left unnamed keeps the l
 
 ## Camera line
 
-Add one camera line to catalogue scenes, product shots and eye-level or oblique conversions; documentary wording
-("Shot on Sony A7R IV") beat editorial language for catalogue work [03].
+Add one camera line to eye-level or oblique conversions; documentary wording
+("Shot on Sony A7R IV") beat editorial language in the founder's tests [03].
 
 | Use | Camera line |
 |---|---|
@@ -81,8 +79,6 @@ Add one camera line to catalogue scenes, product shots and eye-level or oblique 
 | Casual look | Shot on iPhone 17 Pro Max [03] |
 | Exterior detail | 50-85mm, f/4-5.6, eye level [01] |
 | Oblique aerial | drone photograph, 24mm equivalent, f/5.6, looking down at 45°, 25-40 m up [01] |
-| Macro texture | 100mm macro, f/4, one focus point [01] |
-| Product studio | medium format, 85mm, f/5.6, camera raised about 45° [01] |
 
 No camera line in edits and fixes (the photo already fixes the lens; **lock** "the camera position, framing and
 perspective of Image [n]"), in top-down conversions ("top-down drone photograph" is enough; an oblique camera tilts

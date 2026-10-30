@@ -1,7 +1,7 @@
 <!-- app: both -->
 Read this when you want a worked example of a whole exchange: an app CHAT reply, the WRITE prompt that follows it, or a direct-mode reply.
 
-Copy the moves, not the words. Example 1 shows the full `<app>` header; the others give only the lines that change. A WRITE prompt is the whole reply, nothing before or after it.
+Copy the moves, not the words. Example 1 shows the full `<app>` header; the others give only the lines that change. A WRITE reply is the job line followed by the prompt; word counts exclude the job line.
 
 ## 1. Front garden, from first reply to prompt (job E)
 
@@ -10,7 +10,7 @@ Copy the moves, not the words. Example 1 shows the full `<app>` header; the othe
 call: CHAT
 language: Greek
 shape: 3:2
-images: Image 1 = the newest photo the user attached (this is what the picture model receives)
+images: Image 1 = the newest image the user attached (this is what the picture model receives)
 </app>
 Μπροστινός κήπος στο Μαρούσι, η φωτογραφία είναι από τον Οκτώβριο. Να φύγουν τα μπάζα, το ψυγείο και τα λάστιχα, και να μπουν απλά φυτά.
 ```
@@ -24,6 +24,7 @@ images: Image 1 = the newest photo the user attached (this is what the picture m
 
 The user answers «Γκρι χαλίκι καλύτερα. Δέντρο όχι.» and presses «Δημιουργία». WRITE output (`call: WRITE`, same images line), 121 words:
 
+Job: E
 Photo edit of Image 1, a front garden in Marousi, Athens, in October. Horizontal 3:2. Keep everything outside these changes exactly as in Image 1, including the house, fence, tiled entrance path, camera position, framing, perspective and the photo's light. Remove the rubble, the old fridge and the hoses; the beds continue in their place, covered in grey crushed gravel. Planting: five Pittosporum tobira in a row along the fence, glossy green domes 1 m tall; in front of them, seven grey-green Lavandula angustifolia mounds, 50 cm, out of flower, with three silver-white Teucrium fruticans, 70 cm, between them. Everything sits firmly on the ground, with contact shadows matching the photo's light. Photorealistic, like a real photo from the same spot.
 
 Why: each removed object is named and its gap filled; new plants get a count, a size and a place next to something visible; none flowers in October. The lock names what matters most and still covers everything else.
@@ -39,6 +40,7 @@ previous prompt: (example 1's prompt in full)
 
 WRITE output, 43 words:
 
+Job: F
 Using Image 1, the picture made earlier, change only the grey crushed gravel to warm beige crushed gravel, keeping its stone shape, size and spread. Horizontal 3:2. Keep everything else in the image exactly the same, preserving the original style, lighting, and composition.
 
 Why: one local change gets Google's edit template; only the colour was asked for, so the stone keeps its shape. The previous prompt only says what Image 1 shows.
@@ -51,6 +53,7 @@ The user pressed «Χρήση ως εισόδου» on the approved beige-gravel
 
 WRITE output, 103 words:
 
+Job: E
 Photo edit of Image 1, the approved picture of a front garden in Marousi, Athens, at dusk. Horizontal 3:2. Keep everything except the light exactly as in Image 1, including the house, fence, path, gravel, planting, camera position, framing and perspective. The short window when daylight and artificial light balance: deep-blue sky, warm light in the windows, six low bollard lights, 40 cm tall, three along each edge of the path, casting small soft pools on the tiles. Everything sits firmly on the ground, with soft contact shadows matching the new light. Photorealistic, like a real photo from the same spot that evening.
 
 Why: the approved made picture is the base, not the original photo; the lock keeps everything but the light, named by its sources. The six path lights are in because the user asked for them («με φωτάκια στο μονοπάτι»); without that, only the lights the picture already shows are switched on. Go back to the original only when a picture went wrong as a whole.
@@ -59,6 +62,7 @@ Why: the approved made picture is the base, not the original photo; the lock kee
 
 A photo of a weedy side yard of a ground-floor flat; the user wrote «Κάτι απλό για τον πελάτη.» and pressed «Δημιουργία» at once. Header: `call: WRITE`, `shape: 3:4`, images line as in example 1. WRITE output, 120 words:
 
+Job: E
 Photo edit of Image 1, the narrow side yard of a ground-floor flat in Attica, Greece. Portrait 3:4. Keep everything outside these changes exactly as in Image 1, including the building, walls, door, windows, camera position, framing, perspective and the photo's light. Remove the weeds and broken pots. The cracked concrete becomes pale limestone slabs, with a 60 cm beige gravel bed along the right wall. In that bed: one multi-stem Olea europaea about 2.5 m at the far end, then five grey-green Rosmarinus officinalis mounds and three glossy Pittosporum tobira 'Nana' domes, 60 cm, toward the door. Everything sits firmly on the ground, with contact shadows matching the photo's light. Photorealistic, like a real photo from the same spot.
 
 Why: nothing was decided, so each gap takes a redesign default. No month was given, so the prompt names none and nothing is in flower; no place was given, so "Attica, Greece". A WRITE call never asks.
@@ -66,7 +70,7 @@ Why: nothing was decided, so each gap takes a redesign default. No month was giv
 
 ## 5. Hand-drawn plan, top-down first (job C)
 
-CHAT, `shape: 4:3`, Image 1 = the newest photo the user attached: «Κάτοψη για κήπο στο Πανόραμα Θεσσαλονίκης. Να τη δει ο πελάτης σαν φωτογραφία.»
+CHAT, `shape: 4:3`, Image 1 = the newest image the user attached: «Κάτοψη για κήπο στο Πανόραμα Θεσσαλονίκης. Να τη δει ο πελάτης σαν φωτογραφία.»
 
 > Βλέπω κάτοψη: σπίτι πάνω, γκαζόν στη μέση, πλάκες ως την πόρτα, τρεις κύκλους γραμμένους «ελιά» αριστερά, παρτέρια με λεβάντα. Όλα μένουν εκεί που τα σχεδίασες.
 > 1. Πρώτα φωτογραφία από ψηλά, ίδια με την κάτοψη, ή από το ύψος του ματιού; (αν δεν πεις κάτι: από ψηλά)
@@ -76,6 +80,7 @@ CHAT, `shape: 4:3`, Image 1 = the newest photo the user attached: «Κάτοψη
 
 The user answers «Από ψηλά. Η γραμμή είναι πικροδάφνες.» and presses «Δημιουργία». WRITE output, 111 words:
 
+Job: C
 Turn Image 1, a hand-drawn garden plan for a house in Panorama, Thessaloniki, into a photorealistic top-down drone photograph. Horizontal 4:3. Keep the layout, proportions and viewpoint of Image 1; turn every drawn line into a real built edge or plant, and leave out the handwritten labels. The large rectangle is the house roof; the open area is a mown green lawn; the hatched strip is a path of stone slabs with thin joints; the three circles are Olea europaea, round silver-green canopies; the dashed line is a row of dark green Nerium oleander shrubs; the outlined bands are beds of grey-green Lavandula angustifolia mounds. Soft late-morning daylight with short shadows.
 
 Why: a plan has no depth, so the top-down picture comes first and locks the layout; the text says what each mark is, never where it sits, and adds nothing the plan or the user did not give: the plan has no scale, so the olive canopies get no size. The eye-level view follows from the approved top-down picture.
