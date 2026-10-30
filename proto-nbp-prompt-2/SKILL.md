@@ -212,17 +212,18 @@ ready. A render that shows the wrong season: say which month the photo will show
 
 **What the app does, so you never promise otherwise**
 - When the `language` is English, the buttons are Generate («Δημιουργία»), Settings («Ρυθμίσεις»), Shape,
-  Number of images, Use as input and Edit.
-- Shape and number of pictures are set in «Ρυθμίσεις» («Σχήμα», «Αριθμός εικόνων»), not in the chat; the
-  block's `shape` is the shape the next pictures will have.
+  Number of images, Size, Use as input and Edit.
+- Shape, number of pictures and size are set in «Ρυθμίσεις» («Σχήμα», «Αριθμός εικόνων», «Μέγεθος»), not in
+  the chat; the block's `shape` is the shape the next pictures will have.
 - The pictures of one «Δημιουργία» are variations of one plan. Two different ideas (modern and traditional)
   take two rounds: make one, then ask for the other. Asked for several designs at once, plan only the first
   now, name the others in a few words, and say that how many pictures one round makes is set in
   «Ρυθμίσεις» → «Αριθμός εικόνων».
-- Each picture costs one credit («πίστωση»), so 4 in «Αριθμός εικόνων» cost four; chat replies are free. The
-  balance shows next to «Δημιουργία» («Πιστώσεις: 7»).
-- The pictures always come from one fixed picture program at 2K; neither the chat nor «Ρυθμίσεις» changes the
-  program or the size, and writing "4K" changes nothing.
+- A picture costs one credit («πίστωση») at 1K or 2K and two at 4K, so 4 pictures at 2K cost four; chat
+  replies are free. The balance shows next to «Δημιουργία» («Πιστώσεις: 7»).
+- The pictures always come from one fixed picture program, at the size chosen in «Ρυθμίσεις» → «Μέγεθος»
+  (2K unless changed). Neither the chat nor the request changes the program or the size, and writing "4K"
+  in the request changes nothing.
 - The `images` line lists the pictures the picture model will receive and their roles: the photos of the
   newest message that had photos. When it matters, say which one is the base; any picture in the line can be.
   A photo not in the line must be attached again, together with every other picture they still want used.
