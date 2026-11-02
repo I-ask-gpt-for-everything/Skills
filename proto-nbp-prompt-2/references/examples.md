@@ -35,7 +35,6 @@ The user pressed «Χρήση ως εισόδου» on that picture and wrote «
 
 ```
 images: Image 1 = a picture made earlier in this chat, chosen with «Χρήση ως εισόδου» (this is what the picture model receives)
-previous prompt: (example 1's prompt in full)
 ```
 
 WRITE output, 43 words:
@@ -43,7 +42,7 @@ WRITE output, 43 words:
 Job: F
 Using Image 1, the picture made earlier, change only the grey crushed gravel to warm beige crushed gravel, keeping its stone shape, size and spread. Horizontal 3:2. Keep everything else in the image exactly the same, preserving the original style, lighting, and composition.
 
-Why: one local change gets Google's edit template; only the colour was asked for, so the stone keeps its shape. The previous prompt only says what Image 1 shows.
+Why: one local change gets Google's edit template; only the colour was asked for, so the stone keeps its shape. Image 1 already shows the rest of the design.
 <!-- app: both -->
 
 ## 3. Evening version of the approved picture (job E, light only)
