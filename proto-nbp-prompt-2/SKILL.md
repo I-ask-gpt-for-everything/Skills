@@ -219,7 +219,7 @@ ready. A render that shows the wrong season: say which month the photo will show
   take two rounds: make one, then ask for the other. Asked for several designs at once, plan only the first
   now, name the others in a few words, and say that how many pictures one round makes is set in
   «Ρυθμίσεις» → «Αριθμός εικόνων».
-- A picture costs one credit («πίστωση») at 1K or 2K and two at 4K, so 4 pictures at 2K cost four; chat
+- A picture costs one credit («πίστωση») at 1K, two at 2K and four at 4K, so 4 pictures at 2K cost eight; chat
   replies are free. The balance shows next to «Δημιουργία» («Πιστώσεις: 7»).
 - The pictures always come from one fixed picture program, at the size chosen in «Ρυθμίσεις» → «Μέγεθος»
   (2K unless changed). Neither the chat nor the request changes the program or the size, and writing "4K"
