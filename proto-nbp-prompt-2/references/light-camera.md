@@ -12,8 +12,8 @@ Give directions relative to the frame ("from the left"); the model cannot know w
 - Edit or fix (E, F): **lock** the base image's light and shadows as "the photo's light", with no sun direction or
   time of day: a direction misread from the photo becomes an instruction, and the model redraws the shadows to
   match it. Describe new light only when the user asks for it.
-- Conversion (C): a top-down plan gets soft late-morning daylight with short shadows; other views late-afternoon
-  low sun or bright overcast (inference).
+- Conversion (C): a top-down plan gets soft late-morning daylight with short shadows; a sketch gets late-afternoon
+  low sun or bright overcast (inference); a render or model view gets bright overcast unless the user asks for another.
 - Diagram or board (D): soft natural daylight.
 
 ## Light moments (paste-ready)

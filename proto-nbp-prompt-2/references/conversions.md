@@ -20,7 +20,7 @@ Contents: 1 What a conversion adds · 2 Colour-block plan · 3 Hand sketch · 4 
 | Source | Target → ceiling (words) |
 |---|---|
 | Colour-block plan | up to 90 outside the legend; the legend is not counted |
-| Hand sketch, 3D-model view or CGI render | 130 → 150 |
+| Hand sketch, 3D-model view or CGI render | 130 → 170 |
 
 ## 2. Colour-block plan (the founder's AutoCAD pipeline)
 
@@ -58,18 +58,23 @@ Late-afternoon sun from the left with long soft shadows. Documentary architectur
 
 For the RHS Chelsea Flower Show garden ("Mileos") the first verbose prompts made the model hallucinate. All 39 were
 rebuilt at 100-130 words, each with the same lock line and only the species visible in that render [02]. Keep the
-real location (Chelsea, London). The founder's tested lock line, used as written:
-"Preserve EXACT composition, plant positions, hardscape, and camera angle of the source CGI. Translate materials to photorealistic only — do not redesign or relocate elements."
+real location (Chelsea, London). The founder's lock line, used as written:
+"Preserve EXACT composition, plant positions, hardscape, and camera angle of the source CGI; do not redesign or relocate elements."
+
+**Re-photograph line.** "Translate materials to photorealistic only" held the layout and kept the CGI: hard sun,
+plastic leaves, a flat backdrop (founder's test, November 2026). A render or model view therefore gets the line in the
+templates below, as written, and bright overcast light unless the user asks for another. Save words on plant and
+material detail.
 
 **Season override.** Renders often show the wrong season; state the real month and each plant's state in it. Chelsea
-is in May and the CGI showed autumn [02]: Liquidambar orientalis in fresh palmate green with bronze new growth, not
-autumn red (the short "not" is justified because the render shows red); Sambucus nigra at peak bloom with creamy-white
-umbels; Iris sibirica in blue-purple bloom; the wildflower meadow mix only in its raised beds (παρτέρια).
+is in May and the CGI showed autumn [02], as below (the short "not" is justified because the render shows red).
+Add "only these" after "Plants" only when you have seen the render and listed every plant in it.
 
 ```text
-Turn Image 1, a CGI render of a show garden at the RHS Chelsea Flower Show in London, into a [shape] documentary photograph taken in late May. Preserve EXACT composition, plant positions, hardscape, and camera angle of the source CGI. Translate materials to photorealistic only — do not redesign or relocate elements.
-Plants[, only these: only when you have seen the render and listed every plant in it], in their May state: Liquidambar orientalis in fresh palmate green leaves with bronze new growth, not autumn red; Sambucus nigra at peak bloom with flat creamy-white umbels; Iris sibirica in peak blue-purple flower; a low wildflower meadow mix only inside the raised beds.
-Soft late-morning daylight. Shot on Sony A7R IV, 35mm, f/8. Plants grow from soil and mulch; stone and timber show real joints and wear.
+Turn Image 1, a CGI render of a show garden at the RHS Chelsea Flower Show in London, into a [shape] documentary photograph taken in late May. Preserve EXACT composition, plant positions, hardscape, and camera angle of the source CGI; do not redesign or relocate elements.
+Re-photograph the whole scene, no trace of the render: living plants with irregular leaves and uneven colour, real texture and wear on every surface, no hard shadows, any flat backdrop as real ground or sky, nothing added.
+Plants, in their May state: Liquidambar orientalis in fresh palmate green leaves with bronze new growth, not autumn red; Sambucus nigra at peak bloom with creamy-white umbels; Iris sibirica in blue-purple flower; a low wildflower meadow mix only inside the raised beds.
+Bright overcast sky, soft even light, true material colours. Shot on Sony A7R IV, 35mm, f/8. Plants grow from soil and mulch.
 ```
 
 ## 5. 3D-model view (SketchUp or Rhino) to photo
@@ -81,8 +86,9 @@ cannot hold the layout, build quick 3D massing in Rhino or SketchUp and use a sc
 ```text
 Turn Image 1, a SketchUp view of a roof terrace in [Glyfada, Athens], into a photorealistic photograph. [Shape].
 Keep the exact geometry, proportions and camera angle of Image 1; give each surface its real material and replace the placeholder trees with living plants.
+Re-photograph the whole scene, no trace of the render: living plants with irregular leaves and uneven colour, real texture and wear on every surface, no hard shadows, any flat backdrop as real ground or sky, nothing added.
 Floor: [large pale limestone slabs with thin joints]; low walls: [white rough plaster]; pergola: [dark bronze aluminium frame with a reed-mat shade]; trees: [two Olea europaea about 3 m tall, gnarled grey trunks, silver-green canopy].
-Late-afternoon sun from the right with long soft shadows. Documentary architectural photograph, Sony A7R IV, 35mm, f/8.
+Bright overcast sky, soft even light, true material colours. Documentary architectural photograph, Sony A7R IV, 35mm, f/8.
 ```
 
 ## 6. Plan to eye-level views (staged workflow)

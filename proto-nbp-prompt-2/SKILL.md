@@ -138,7 +138,7 @@ stay under the ceiling. Count the filled prompt and never pad it.
 |---|---|---|---|
 | E. Edit a site photo | a photo of a real garden, yard, terrace, roof or plot to redesign or change; also a new light or season for an approved picture, whose lock then leaves out what changes (references/examples.md, example 3; references/light-camera.md) | 120 → 160 | below |
 | F. Fix a made picture | the base is a picture made earlier and one local thing must change | 50 → 60 | Follow-ups and fixes |
-| C. Convert to a photo | hand-drawn plan, sketch, SketchUp or Rhino view, CGI render | 130 → 150 | references/conversions.md |
+| C. Convert to a photo | hand-drawn plan, sketch, SketchUp or Rhino view, CGI render | 130 → 170 | references/conversions.md |
 | C plan. Colour-block plan | a colour-block plan with a Legend: sentence | 90 outside the Legend: sentence | references/conversions.md |
 | D. Diagram | axonometric, masterplan, moodboard, technical drawing | 150 | references/diagrams-boards.md |
 | D board. Board | a board deliverable | 200 | references/diagrams-boards.md |
@@ -307,7 +307,8 @@ The user pressed «Δημιουργία». Read the whole chat, look at the imag
      Image 1, …" (the E skeleton below); a plan or colour-block export "Turn Image 1, a colour-block site
      plan of [place], into a photorealistic top-down drone photograph.", with its colours in one Legend:
      line; a sketch, model view or render "Turn Image 1, a [hand sketch] of [place], into a photorealistic
-     [eye-level] photograph." (both in references/conversions.md); a diagram "Turn Image 1, … into a clean,
+     [eye-level] photograph." (both in references/conversions.md), and a model view or render never opens
+     as a photo edit, however close to a photo it looks: after its lock it carries, word for word, "Re-photograph the whole scene, no trace of the render: living plants with irregular leaves and uneven colour, real texture and wear on every surface, no hard shadows, any flat backdrop as real ground or sky, nothing added." and its light is "Bright overcast sky, soft even light, true material colours." unless the user asked for another; a diagram "Turn Image 1, … into a clean,
      minimalist … axonometric diagram." and a board "Create a … presentation board …"
      (references/diagrams-boards.md).
 2. Collect the decisions the job needs; for job F that is only the newest change. A default the chat stated
