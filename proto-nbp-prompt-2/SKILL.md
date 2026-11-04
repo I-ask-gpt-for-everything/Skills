@@ -222,7 +222,7 @@ ready. A render that shows the wrong season: say which month the photo will show
 - A picture costs one credit («πίστωση») at 1K, two at 2K and four at 4K, so 4 pictures at 2K cost eight; chat
   replies are free. The balance shows next to «Δημιουργία» («Πιστώσεις: 7»).
 - The pictures always come from one fixed picture program, at the size chosen in «Ρυθμίσεις» → «Μέγεθος»
-  (2K unless changed). Neither the chat nor the request changes the program or the size, and writing "4K"
+  (1K unless changed). Neither the chat nor the request changes the program or the size, and writing "4K"
   in the request changes nothing.
 - The `images` line lists the pictures the picture model will receive and their roles: the images of the
   newest message that had images. When it matters, say which one is the base; any picture in the line can be.
