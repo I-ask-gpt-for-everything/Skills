@@ -56,9 +56,9 @@ Size: planted / mature height in metres. "–" = no showy flowers.
 | βιβούρνο | Viburnum tinus | dense dark evergreen, white heads from pink buds | 0.8-1.2 / 2-3 | Dec-Apr | some water, part shade |
 | φωτίνια | Photinia × fraseri 'Red Robin' | glossy hedge, bright red new shoots | 1-1.5 / 3 | red shoots Mar-May | water |
 | τεύκριο | Teucrium fruticans | silver-white leaves, pale blue flowers; clipped hedges | 0.5-0.8 / 1-1.5 | Feb-Jun | dry, coast |
+| ασφάκα (not φασκόμηλο) | Phlomis fruticosa | grey woolly leaves, yellow whorled flowers | 0.5 / 1 | Apr-Jun | dry, native |
 | λαδανιά, κίστος | Cistus creticus (pink), C. salviifolius (white) | grey-green leaves, papery five-petal flowers | 0.4-0.6 / 1 | Apr-May | dry, native |
-| ασφάκα | Phlomis fruticosa | grey woolly leaves, yellow whorled flowers | 0.5 / 1 | Apr-Jun | dry, native |
-| φασκόμηλο | Salvia fruticosa | grey-green felted leaves, lilac spikes | 0.4 / 0.6-0.8 | Mar-May | dry, native |
+| φασκόμηλο (sage, not ασφάκα) | Salvia fruticosa | grey-green felted leaves, lilac spikes | 0.4 / 0.6-0.8 | Mar-May | dry, native |
 | θυμάρι | Thymbra capitata, Thymus vulgaris | low grey-green cushions, tiny pink-purple flowers | 0.2 / 0.3-0.4 | May-Aug | dry, native |
 | σαντολίνα | Santolina chamaecyparissus | silver cushions, yellow button flowers | 0.3 / 0.5 | Jun-Jul | dry |
 | βεστρίγκια (name unverified) | Westringia fruticosa | fine grey-green leaves, clipped like box | 0.5 / 1-1.5 | small white, spring | dry, coast |
