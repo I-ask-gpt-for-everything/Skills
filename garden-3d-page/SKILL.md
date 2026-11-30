@@ -1,6 +1,6 @@
 ---
 name: garden-3d-page
-description: Build the client 3D garden page, one self-contained HTML file a landscaper sends to a client, from a garden plan already read into scene.json (trees, beds, paving, plant mixes). The page turns, zooms, names every plant, has a walking mode, and falls back to still pictures on weak phones. Use when the user asks for a 3D page, 3D walkthrough or 3D view of a garden or of an AutoCAD plan, or wants to continue or change an existing one.
+description: Build the client 3D garden page, one self-contained HTML file a landscaper sends to a client, from an AutoCAD garden plan (DWG) or a scene.json already read from one. The page turns, zooms, names every plant, has a walking mode, and falls back to still pictures on weak phones. Use when the user asks for a 3D page, 3D walkthrough or 3D view of a garden or of an AutoCAD plan, or wants to continue or change an existing one. For pages sent by Outdoor Design (the user's own studio, the default for their client gardens) use garden-3d-outdoor, which builds on this skill.
 argument-hint: "<garden name or folder> [what to change]"
 ---
 
@@ -8,81 +8,104 @@ argument-hint: "<garden name or folder> [what to change]"
 
 Make or change the client 3D page for: **$ARGUMENTS**
 
-This copy holds the instructions and the plant data only. The page code (`main.js`, `index.html`, build and test scripts) stays with the landscaper, because it holds one client's plot data. Ask for it before you start a page.
-
-Status: first version, written from one finished garden. It has not been run on a second garden yet. Expect to change the template, and fix this file when a step turns out wrong.
+Status: second version, 2026-11-29. The template is data-driven: a garden is two files, `scene.json` (geometry) and `garden.json` (title, views, walking start, overrides). It was proven on two gardens (a client garden rebuilt from the template, plus the invented example). The first client garden still runs on the old code in its own folder. This public copy holds the instructions and plant data; the template's page code stays on the Owner's PC.
 
 ## What you produce
 
-One HTML file, under 7.4 MB, that opens by double click with no server and no internet: the garden in 3D with three.js, plant data, tree models and the fallback pictures all inside the file.
+One HTML file, under 7.4 MB, that opens by double click with no server and no internet: the garden in 3D with three.js, plant data, optional tree models and the fallback pictures all inside the file.
 
 ## Continuing an existing page
 
-If the garden folder already has `3d/STATE.md`, read it and `../HANDOFF.md` first and work there. Do not start from the template. Use the finished garden folder of the first project as the example.
+If the garden folder already has `3d/STATE.md`, read it and work there. Do not start from the template. The finished examples are client gardens on the Owner's PC; they are not in this repo.
 
 ## Starting a new garden
 
-You need a `scene.json` for the garden (metres; `trees` with x, y, crownRadius, species, layer; `areas` as closed loops with role and layer; `mixes`). It comes from the AutoCAD reading step of the «Σχέδια» feature. Without it, stop and say so: this skill does not read drawings.
+All commands are PowerShell, run from `<garden folder>\3d`.
 
-1. Create `<garden folder>/3d/` and copy `template/` from the page code into it. Run `npm install` there (esbuild, three). Playwright must be installed in the project (`npm install playwright`).
-2. Change the garden-specific spots listed below.
-3. Build, look, fix, in the loop described under "Build and check".
-4. Write `3d/STATE.md` for the garden: what the page is, build and test commands, what was guessed, what the client said, open items.
+1. **Copy the template.** Create `<garden folder>\3d\` and copy `template\` from this skill into it. Then `npm ci` and `npx playwright install chromium`. If local Playwright fails, the tests fall back to `C:/Users/User/lf-dwg/node_modules/playwright` and say so.
+2. **Read the drawing (if there is no scene.json yet).** Follow `reader\README.md`: a temporary detached worktree of the app repo at `origin/main`, `npx tsx read-dwg.ts <drawing> <out>` gives `model.json` and a layer list; `node reader/render-plan.cjs` draws the plan; `node reader/list-fills.cjs <model>` numbers every hatch, and `list-fills.cjs <model> '0' '1,2'` puts chosen fills side by side to tell them apart. Copy `reader/make-scene.cjs`, fill the one mapping block at the top (lot, entrance, layer to species, fill index to area role and key, object kinds), and run it to write `scene.json`. Remove the app worktree afterwards (`git -C <app> worktree remove <path>`); never commit in it.
+3. **Write `garden.json`.** Copy `example\garden.json`: Greek title and subtitle, output file name, views (key, Greek label, camera position and target in plan metres), walking start, `modelTransform` printed by make-scene (for the floor overlay), and any `areaOverrides`. The contract for both files is in `SCENE.md`; read it, do not guess fields.
+4. **Build:** `node make.cjs` (build, grab the still pictures from the page, build again; about 4 minutes).
+5. **Check** as below, look at every picture yourself, fix, repeat.
+6. **Write `3d\STATE.md`:** what the page is, commands, what was guessed, what the Owner or client said, open items.
 
-### Garden-specific spots in the template
-
-The template holds one garden's values. Every one of these must be changed or checked:
-
-- `build.mjs`: output file name, path to `scene.json`, the list of GLB tree models and where they live.
-- `src/index.html`: page title and heading (two places), firm name.
-- `src/main.js`
-  - `CX`, `CY`: the centre of the plan, so the garden sits around the world origin (world X = x - CX, Z = CY - y, Y up).
-  - `LOT`: the outline of the plot, traced by hand from the plan.
-  - `areaOf(/VERANDA/)`, `/NEW STEPS/`, `/EDIBLE/`, `/POTS/`, `/EXISTING/`, `/NEW/`: layer names of that one drawing. Each client names layers differently; map the new drawing's layers to the same roles (paving next to the house, stepping stones, vegetable beds, pots, existing planting, new trees).
-  - `D.areas[0]` is the dining platform; `isHedge` decides which existing bed is the clipped hedge. Both are tied to that drawing.
-  - `VIEWS`: camera position and target of each named view, and their Greek labels.
-  - a filter near the top removes one tree the client crossed out.
-- `src/species.js`: `TREES`, `SHRUBS` (one entry per species: Greek name, height, width, leaf, colour, shape, flower) and `MIX_BY_LAYER` (which species go in which bed layer). Add every species of the new plant list; reuse entries that exist.
-- `check.cjs`, `grab.cjs`, `shot.cjs` and the other test scripts: file name of the page, `CX`/`CY`, layer names, the expected species per bed.
+Nothing garden-specific belongs in `src\` or the test scripts. If a garden needs something the code cannot express, add a general option (read from `garden.json` or `scene.json`) and document it in `SCENE.md`, so the next garden gets it too.
 
 ## Rules that came from the Owner and the client
 
-- Only trees have real positions in the drawing. Trees may never be moved. Shrubs are spread by code inside their beds and may be re-spread.
+- Trees and positioned plants keep the drawing's coordinates. Trees may never be moved. Spread shrubs (`beds` with `mixes`) are placed by code inside their bed and may be re-spread.
 - Nothing is invented outside the garden: no house, no neighbour trees, no background. An unknown side stays empty.
 - Unknown surfaces or heights are not guessed silently: pick the plainest reading, write it in STATE.md as a guess, list it for the Owner.
-- Plants show the kept garden form: lower branches pruned, stems visible, tidy crown. Every tree gets a careful trunk (bark colour and texture first). Every species shows its real habit; compare with at least 6 photos before the Owner sees it.
+- Floor: the whole lot is planting soil; gravel only where the drawing hatches gravel (`role: gravel`); paving, beds and edging sit on top. Unhatched strips that hold plants are planting ground, not gravel.
+- No angles that are not in the plan. Drawn hatches carry spikes, slivers and notches where three surfaces meet; `clean.cjs` tidies them at load (see `SCENE.md`). After any floor change look at the junctions close up (`closeshot.cjs` with a camera there), not only the overview.
+- Trees on paving or gravel stand in round pits (soil, thin steel ring), never in the square patch the drawing leaves.
+- Vegetable gardens are in the ground unless the Owner says raised: a drawn `vegetable-table` that is really a bed maps to `vegetable-bed` with `objectKinds`. A tap is a Greek stone wall fountain (arched niche, split schist, stone trough) with its back to the plot edge; `tap: "post"` only if asked.
 - All page text is Greek. Plant cards show the Greek name and the Latin name.
-- Client files (drawings, PDFs, scene.json, the built page) stay on the PC that builds the page. Never commit or push them, never host the page. The Owner's copy goes to their Google Drive, private and unshared.
+- No firm or brand name on the page unless the Owner asks for one. A brand is the optional `brand` field in `garden.json` (`SCENE.md`); the Outdoor Design one is set by the `garden-3d-outdoor` skill. No external requests (no web fonts, no CDN).
+- Client files (drawings, model.json, scene.json, garden.json, the built page) stay on this PC. Never commit or push them, never host the page. The Owner's copy goes to their Google Drive, private and unshared. The skill folder and template must never hold a client's outline, coordinates, layer names or text: grep before copying anything back into the skill.
+
+## Plant realism
+
+Plants are thousands of small flat cards with painted pictures (`src\textures.js` painters, species in `src\species.js`, building in `src\main.js`). The starter library has 11+ species; add new ones there (species data is not client data). What made plants read as real in plan 2:
+
+- Leaf card size matches the real leaf relative to the plant. Myrtle, hebe, erigeron, lavender, salvia and mastic leaflets are small; pittosporum, photinia and lemon medium. Big uniform cards read as painted tiles.
+- Irregular silhouette, never a perfect ball or egg: a few bulges and dips, sprigs past the outline, an uneven top, a wider skirt where the species has one.
+- Depth: interior and lower leaves darker, sunlit outer leaves lighter, a slight highlight on glossy species, small per-leaf colour variation with a few older leaves. A soft dark contact shadow where the plant meets the ground.
+- Kept garden form: lower branches pruned, stems visible, tidy crown. Trees get a short clear trunk and 3-4 scaffold branches into an open crown, never a ball on a pole; bark colour and texture first, a little crookedness, thicker at the base.
+- Species habit: compare with at least 6 photos of garden-kept specimens (not wild plants) or written descriptions before the Owner sees it. Flowers sit where the species carries them (lavender on thin stems above the foliage, salvia spread over the outer half), not as a coloured cap.
+- Height fits the drawn footprint: for `dome` or `ball` shapes keep height at most about 1.1 times the drawn width, or small-footprint shrubs turn into columns. The sheet's same-scale row shows sizes between species.
+- After every pass check the contact sheet for two failures: leaves too big, and plants going bare or see-through (salvia overshot to bare twigs once).
+- Budget: keep desktop cards within about +15% per pass; pay for added outer cards by dropping hidden inner ones. Plan 2 sits at about 16,400 desktop cards.
+- Realism passes go well with Codex `gpt-6.2-sol` at xhigh, with a brief that lists per species what reads as fake and what the real plant looks like, and forbids touching `courtyard.js` and `plot.js`.
 
 ## How the page is built (so changes land in the right place)
 
-- Leaves are thousands of small flat cards with painted pictures (`src/textures.js`, one painter per leaf or flower kind), drawn in batches. A shrub is an outline per species (`shape`: dome, upright, mat, ball) filled with an inner and an outer layer of cards plus flowers; a tree is a trunk, branches and leaf clumps, or a GLB model from the plant library.
-- Phones get a lighter version (every other card, each bigger). `?full` forces the computer version.
-- If the device cannot draw 3D, loses the picture twice, or takes over 45 s, the page shows still pictures. In the overview they turn by drag through 24 pre-made frames. The hint line ends with a letter A to F that tells why the device fell back.
+- `build.mjs` reads `garden.json`, embeds scene, bundle, stills and optional GLB models, and checks the 7.4 MB limit on the real byte size.
+- `config.cjs` reads both files and runs `clean.cjs` once (cached in the temp folder); every build and test sees the cleaned floor, `drawn` keeps the original.
+- `src\courtyard.js` builds the ground from `areas` by `role` and objects by `kind` (`src\fountain.js` and `src\stone.js` build the wall fountain); `src\plot.js` turns hatch loops into shapes. Crossed CAD hatches fill every part the outline wraps; `fill: "evenodd"` per area opts out (see `SCENE.md`).
+- Phones get a lighter version (every other card, each bigger). `?full` forces the computer version; `?specimen` shows every species alone.
+- If the device cannot draw 3D, loses the picture twice, or takes over 45 s, the page shows still pictures; the overview turns by drag through pre-made frames. The hint line ends with a letter A to F that tells why.
 - Walking mode (computer only): captured mouse looks, W A S D moves, Space and C go up and down, stops at the plot edge and at trunks.
-- `?specimen` shows every species alone on plain gravel, for judging plants.
+- Debug hooks for tests: `window.__ready`, `window.__screen`, `window.__surfaceAt(x, y)`.
 
 ## Build and check
 
-Run from `3d/`.
+From `3d\`, PowerShell. Add `--garden <path>` to any command to use another garden.json.
 
-- `node build.mjs` builds the page. After any change to plants or layout: `node build.mjs && node grab.cjs && node build.mjs`, because grab remakes the still pictures and turning frames from the page itself (about 4 minutes).
-- `node check.cjs`: trees at their plan spots, shrubs inside their beds, no species missing.
-- `node uitest.cjs`, `hovertest.cjs`, `losstest.cjs`, `stilltest.cjs`: clicks and cards, name tag, lost-picture recovery, turning still pictures.
-- `GPU=1 node turntest.cjs`, `GPU=1 node perf.cjs`, `node walktest.cjs`, `node looktest.cjs`: turning in every view, phone-speed load, walking. These open a real off-screen Chrome window.
-- `node frametest.cjs`: pictures per second while walking. Under about 55 the walking feels rough. The page lowers its sharpness while moving to hold 60 (`moveK` in the loop of `main.js`); if a change adds many leaves, run this again.
-- `node shot.cjs` writes a screenshot of every view; `SPEC=1 node plantshots.cjs` then `node sheet.cjs <tag>` writes contact sheets of every species. Look at these pictures yourself before saying anything is done. The tests do not judge looks.
+```powershell
+node make.cjs
+node test-all.cjs
+```
+
+`test-all.cjs` runs check (positions, species), uitest, hovertest, stilltest, losstest and floortest, one PASS/FAIL line each, non-zero exit on any failure. Then, with a real GPU window:
+
+```powershell
+$env:GPU = '1'
+node turntest.cjs
+node perf.cjs
+node frametest.cjs
+node walktest.cjs
+node shot.cjs
+$env:SPEC = '1'
+node plantshots.cjs
+node sheet.cjs
+Remove-Item Env:GPU, Env:SPEC
+```
+
+- **Floor check (every garden, every floor change):** `node floortest.cjs` samples a grid over the lot, compares the surface scene.json predicts with what the page draws (`__surfaceAt`), fails above 1%, and writes `shots\floor-overlay.jpg` (drawing outlines red, scene areas blue). The number only proves page and scene agree; look at the overlay against `plan.png` to see that the scene matches the drawing.
+- `node closeshot.cjs` writes close shots of every fountain, tree pit and vegetable bed, plus any camera given as `name=x,y,h:tx,ty,th` (plan metres). Use it to look at floor junctions after a floor change.
+- `frametest`: walking under about 55 frames per second feels rough. After adding leaves compare `window.__ready.cards` and `perf.cjs` load time with the run before.
+- Look at `shots\` (five views, overlay, sheet) yourself before saying anything is done. The tests do not judge looks.
 
 Known traps:
 
-- The software renderer (no `GPU=1`) is very slow and hangs on close views. Use `GPU=1` for anything that moves the camera.
-- The turning test sometimes reports the straight-down view as not turning. Rerun it; if it repeats, test that view alone before believing it.
+- The software renderer (no `GPU`) is very slow and hangs on close views. Use `$env:GPU='1'` for anything that moves the camera.
 - Mouse capture in the walking tests only works while the test window keeps focus. A run where walking never captures the mouse is a focus problem, not a page problem.
-- The Drive upload tool takes at most 10 MB after encoding, so the page must stay under about 7.4 MB. The still pictures and turning frames are the first place to save size (fewer frames, lower JPEG quality in `window.__ring`).
+- The Drive upload tool takes at most 10 MB after encoding, so the page must stay under 7.4 MB. Still pictures and turning frames are the first place to save size.
 - Drive content cannot be replaced in place: upload the new file under the same name and rename the previous one "OLD n (what changed)".
-- Never put the `THREE` namespace itself in a debug hook: the whole library lands in the file and it passes the size limit.
-- Each added leaf card costs phone speed. After a plant change compare `window.__ready.cards` and the `perf.cjs` load time with the run before.
+- Never put the `THREE` namespace itself in a debug hook: the whole library lands in the file.
+- Codex runs in this folder need the sandbox off (Playwright, esbuild). Tell the Owner model and effort for each run.
 
 ## Finishing
 
-Report to the Owner in plain words: what changed, what you checked and how, what you guessed, and the list of your own choices for veto. Update `3d/STATE.md` in the same turn.
+Report to the Owner in plain words: what changed, what you checked and how, what you guessed, and the list of your own choices for veto. Update `3d\STATE.md` in the same turn.
