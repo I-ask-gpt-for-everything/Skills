@@ -310,7 +310,8 @@ public class MainActivity extends Activity {
                 if (!contactIds.isEmpty()) {
                     try (Cursor c = cr.query(ContactsContract.Data.CONTENT_URI,
                             new String[]{ContactsContract.Data.CONTACT_ID, ContactsContract.Data.DISPLAY_NAME,
-                                    ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1},
+                                    ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1,
+                                    ContactsContract.Data.DATA2, ContactsContract.Data.DATA3},
                             ContactsContract.Data.CONTACT_ID + " IN (" + String.join(",", contactIds) + ")",
                             null, ContactsContract.Data.DISPLAY_NAME)) {
                         while (c != null && c.moveToNext()) {
@@ -331,6 +332,11 @@ public class MainActivity extends Activity {
                             else if (ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE.equals(mime)) p.put("address", v);
                             else if (ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE.equals(mime)) p.put("company", v);
                             else if (ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE.equals(mime)) p.put("note", v);
+                            else if (ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE.equals(mime)) {
+                                // DATA1 is the display name; read given and family names from their own columns.
+                                if (c.getString(4) != null) p.put("given", c.getString(4));
+                                if (c.getString(5) != null) p.put("family", c.getString(5));
+                            }
                         }
                     }
                 }

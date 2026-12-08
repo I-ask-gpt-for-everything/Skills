@@ -59,6 +59,25 @@ function slug(s) {
     .replace(/[α-ω]/g, c => map[c] || c).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').toUpperCase() || 'ERGO';
 }
 
+const FIRST_NAMES = ('γιωργος γεωργιος κωνσταντινος κωστας νικολαος νικος ιωαννης γιαννης δημητρης δημητριος παναγιωτης '
+  + 'βασιλης βασιλειος χρηστος χρηστος αθανασιος θανασης μιχαλης μιχαηλ ευαγγελος βαγγελης σπυρος σπυριδων αντωνης '
+  + 'αντωνιος ανδρεας στελιος στυλιανος αλεξανδρος αλεξης πετρος παυλος θοδωρης θεοδωρος σταυρος μανος εμμανουηλ '
+  + 'μανωλης ηλιας τασος αναστασιος φωτης γρηγορης λευτερης ελευθεριος αριστος στεφανος χαραλαμπος μπαμπης '
+  + 'μαρια ελενη αικατερινη κατερινα βασιλικη σοφια αγγελικη γεωργια δημητρα ευαγγελια ιωαννα χριστινα αννα '
+  + 'ειρηνη παναγιωτα δεσποινα φωτεινη ευγενια μαρινα κωνσταντινα νικολετα αλεξανδρα ελευθερια σταυρουλα '
+  + 'χαρα ζωη αθηνα αργυρω ολγα τατιανα ροδουλα στελλα βαγγελιω πολυ λενα').split(/\s+/);
+const plain = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+// "Κωνσταντίνος Βερνέζος" or "Νανούρης Γιώργος" → { surname, first }
+function splitName(full) {
+  const w = String(full || '').trim().split(/\s+/).filter(Boolean);
+  if (w.length < 2) return { surname: w[0] || '', first: '' };
+  if (FIRST_NAMES.includes(plain(w[0])) && !FIRST_NAMES.includes(plain(w[w.length - 1])))
+    return { first: w[0], surname: w.slice(1).join(' ') };
+  if (FIRST_NAMES.includes(plain(w[w.length - 1]))) return { surname: w.slice(0, -1).join(' '), first: w[w.length - 1] };
+  return { first: w.slice(0, -1).join(' '), surname: w[w.length - 1] };
+}
+const projectTitle = p => [p.client.surname, p.location].filter(Boolean).join(' ') || p.client.name || 'Χωρίς όνομα';
+
 /* ---------- data ---------- */
 let db = load();
 function load() {
@@ -77,7 +96,11 @@ function newProject(v = {}) {
   return fixProject({ id: uid(), created: today(), name: '', code: '', ...v });
 }
 function fixProject(p) {
-  p.client ||= {}; p.brief ||= {}; p.site ||= {}; p.finance ||= { items: [] }; p.finance.items ||= [];
+  p.client ||= {};
+  if (!p.client.surname && p.client.name) Object.assign(p.client, splitName(p.client.name));
+  if (!p.client.surname && p.name && p.name !== 'Χωρίς όνομα') p.client.surname = p.name.replace(/^κήπος\s+/i, '').trim();
+  if (p.client.surname) p.client.name = [p.client.first, p.client.surname].filter(Boolean).join(' ');
+  p.name = projectTitle(p); p.brief ||= {}; p.site ||= {}; p.finance ||= { items: [] }; p.finance.items ||= [];
   p.stages ||= STAGES.map(([, mode]) => ({ state: '⬜', mode, files: '', note: '' }));
   while (p.stages.length < STAGES.length) p.stages.push({ state: '⬜', mode: STAGES[p.stages.length][1], files: '', note: '' });
   for (const k of ['diary', 'comms', 'plants', 'photos', 'todos', 'decisions']) p[k] ||= [];
@@ -157,7 +180,7 @@ function saveFile(name, mime, text) {
 
 /* ---------- navigation ---------- */
 let stack = [{ view: 'home', tab: 'projects' }];
-let ui = { q: '', libq: '', calAll: false, openMsg: new Set() };
+let ui = { q: '', libq: '', calAll: false, archive: false, openMsg: new Set() };
 const cur = () => stack[stack.length - 1];
 function go(v) { stack.push(v); render(true); }
 function replace(v) { stack[stack.length - 1] = v; render(true); }
@@ -188,35 +211,43 @@ function homeView(v) {
   const title = { projects: 'Έργα Κήπου', calendar: 'Ραντεβού', library: 'Φυτολόγιο', settings: 'Δεδομένα & ρυθμίσεις' }[v.tab];
   return `<header class="top"><h1>${title}<small>${esc(db.settings.studio || '')}</small></h1></header>
   <main>${body}</main>
-  ${v.tab === 'projects' ? '<button class="fab" data-a="newProject">＋</button>' : ''}
-  ${v.tab === 'library' ? '<button class="fab" data-a="editLib">＋</button>' : ''}
+  ${v.tab === 'projects' && !ui.archive ? '<button class="fab" data-a="newProject" aria-label="Νέο"></button>' : ''}
+  ${v.tab === 'library' ? '<button class="fab" data-a="editLib" aria-label="Νέο"></button>' : ''}
   <nav class="tabs">${tabs.map(([k, i, l]) => `<button class="${v.tab === k ? 'on' : ''}" data-a="tab" data-k="${k}"><b>${i}</b>${l}</button>`).join('')}</nav>`;
 }
 
 function projectsTab() {
   const q = ui.q.toLowerCase();
-  const list = db.projects.filter(p => !q || [p.name, p.code, p.client.name, p.location].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0) || (b.updated || '').localeCompare(a.updated || ''));
+  const inArchive = db.projects.filter(p => p.archived).length;
+  const list = db.projects.filter(p => !!p.archived === ui.archive)
+    .filter(p => !q || plain([p.name, p.code, p.client.name, p.location].join(' ')).includes(plain(q)))
+    .sort((a, b) => (a.client.surname || a.name).localeCompare(b.client.surname || b.name, 'el', { sensitivity: 'base' })
+      || (a.location || '').localeCompare(b.location || '', 'el'));
   const items = list.map(p => {
     const si = currentStage(p), na = nextAppointment(p), f = finance(p);
     const open = p.todos.filter(t => !t.done).length;
     return `<div class="item" data-a="open" data-id="${p.id}">
-      <div class="t">${esc(p.name || 'Χωρίς όνομα')}</div>
-      <div class="mute" style="overflow-wrap:anywhere">${esc([p.client.name, p.location, p.code].filter(Boolean).join(' · '))}</div>
+      <div class="t">${esc(p.name)}</div>
+      <div class="mute" style="overflow-wrap:anywhere">${esc([p.client.first, p.client.phone].filter(Boolean).join(' · '))}</div>
       <div style="margin-top:6px">${p.archived ? '<span class="badge grey">αρχείο</span>' : si === null ? '<span class="badge">🟢 τέλος</span>' : `<span class="badge" style="white-space:normal">${si}. ${esc(STAGES[si][0])}</span>`}</div>
       <div class="progress"><i style="width:${Math.round(stageProgress(p) * 100)}%"></i></div>
       <div class="mute small">${[na ? `📅 ${fmtDate(na.date)} ${esc(na.time || '')} ${esc(na.title || na.type)}` : '',
         open ? `☐ ${open} εκκρεμ.` : '', f.agreed ? `💶 υπόλοιπο ${money(f.due)}` : ''].filter(Boolean).join(' &nbsp; ')}</div>
     </div>`;
   }).join('');
-  return `<input class="search" placeholder="Αναζήτηση έργου, πελάτη, περιοχής…" value="${esc(ui.q)}" data-in="q">
-    ${items || `<div class="empty">Δεν υπάρχουν έργα ακόμη.<br><br><button class="btn" data-a="newProject">＋ Νέο έργο</button><br><br>
-    <button class="btn alt sm" data-a="importMd">Εισαγωγή ΕΡΓΟ.md από το NAS</button></div>`}`;
+  const archBtn = ui.archive
+    ? `<button class="btn alt sm" data-a="archive" data-v="0">← Ενεργά έργα</button>`
+    : inArchive ? `<button class="btn alt sm" data-a="archive" data-v="1">🗄 Αρχείο (${inArchive})</button>` : '';
+  return `<input class="search" placeholder="Αναζήτηση πελάτη, περιοχής…" value="${esc(ui.q)}" data-in="q">
+    ${ui.archive ? '<div class="group">Αρχείο · ολοκληρωμένα έργα</div>' : ''}
+    ${items || (ui.archive ? '<div class="empty">Το αρχείο είναι άδειο.</div>' : '') || `<div class="empty">Δεν υπάρχουν έργα ακόμη.<br><br><button class="btn" data-a="newProject">＋ Νέο έργο</button><br><br>
+    <button class="btn alt sm" data-a="importMd">Εισαγωγή ΕΡΓΟ.md από το NAS</button></div>`}
+    <div class="btns" style="justify-content:center;margin-top:16px">${archBtn}</div>`;
 }
 
 function allAppointments() {
   const out = [];
-  for (const p of db.projects) for (const d of p.diary) out.push({ ...d, p });
+  for (const p of db.projects) if (!p.archived || ui.calAll) for (const d of p.diary) out.push({ ...d, p });
   return out;
 }
 function calendarTab() {
@@ -268,7 +299,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα Κήπου» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα Κήπου 1.3</div>`;
+  <div class="mute small" style="text-align:center">Έργα Κήπου 1.4</div>`;
 }
 
 /* ---------- project ---------- */
@@ -282,10 +313,10 @@ function projectView(v) {
   const body = { info: infoSec, diary: diarySec, comms: commsSec, stages: stagesSec, plants: plantsSec, finance: financeSec, photos: photosSec, todos: todosSec }[sec](p);
   const fab = { diary: 'addDiary', comms: 'addComm', plants: 'addPlant', finance: 'addFin', photos: 'addPhoto' }[sec];
   return `<div class="stick"><header class="top"><button class="ib" data-a="back">←</button>
-    <h1>${esc(p.name || 'Χωρίς όνομα')}<small>${esc([p.code, p.client.name].filter(Boolean).join(' · '))}</small></h1>
+    <h1>${esc(p.name)}<small>${esc([p.client.name, p.archived ? 'στο αρχείο' : ''].filter(Boolean).join(' · '))}</small></h1>
     <button class="ib" data-a="claude" title="Claude">✦</button><button class="ib" data-a="projMenu">⋮</button></header>
   <nav class="chips">${SECTIONS.map(([k, l]) => `<button class="chip ${k === sec ? 'on' : ''}" data-a="sec" data-k="${k}">${l}${badgeCount(p, k)}</button>`).join('')}</nav></div>
-  <main>${body}</main>${fab ? `<button class="fab" data-a="${fab}">＋</button>` : ''}`;
+  <main>${body}</main>${fab ? `<button class="fab" data-a="${fab}" aria-label="Νέο"></button>` : ''}`;
 }
 function badgeCount(p, k) {
   const n = { comms: p.comms.length, plants: p.plants.length, photos: p.photos.length, todos: p.todos.filter(t => !t.done).length }[k];
@@ -437,6 +468,14 @@ function todosSec(p) {
     || '<div class="mute">Καμία καταγεγραμμένη απόφαση.</div>'}</div>`;
 }
 
+function askArchive(p) {
+  if (p.archived || currentStage(p) !== null) return;
+  setTimeout(() => {
+    if (!confirm(`Όλα τα στάδια του «${p.name}» ολοκληρώθηκαν. Να πάει το έργο στο αρχείο;`)) return;
+    p.archived = true; p.finished = today(); save(); stack = [stack[0]]; render(true); toast('Το έργο πήγε στο αρχείο');
+  }, 50);
+}
+
 /* ---------- generic form sheet ---------- */
 let sheetSubmit = null;
 function openSheet(html) { const s = $('#sheet'); s.innerHTML = `<div class="panel">${html}</div>`; s.hidden = false; }
@@ -477,12 +516,12 @@ function confirmDel(what) { return confirm(`Να διαγραφεί ${what};`); 
 /* ---------- forms ---------- */
 // Fields with more: true sit under «Περισσότερα», so a quick entry needs only the first few.
 const F = {
-  info: [{ k: 'name', label: 'Όνομα έργου', ph: 'π.χ. Κήπος Παπαδόπουλου' }, { k: 'c_name', label: 'Πελάτης' },
-    [{ k: 'c_phone', label: 'Τηλέφωνο', type: 'tel' }, { k: 'location', label: 'Περιοχή' }],
+  info: [[{ k: 'c_surname', label: 'Επώνυμο' }, { k: 'c_first', label: 'Όνομα' }],
+    [{ k: 'location', label: 'Περιοχή' }, { k: 'c_phone', label: 'Τηλέφωνο', type: 'tel' }],
     [{ k: 'code', label: 'Κωδικός', ph: 'αυτόματα', more: true }, { k: 'area', label: 'Έκταση (m²)', type: 'decimal', more: true }],
     { k: 'c_email', label: 'Email', type: 'email', more: true }, { k: 'c_address', label: 'Διεύθυνση', more: true },
     [{ k: 'start', label: 'Ημ. έναρξης', type: 'date', more: true }, { k: 'nas', label: 'Φάκελος NAS', ph: 'ΕΡΓΑ/…', more: true }],
-    { k: 'c_notes', label: 'Σημειώσεις πελάτη', type: 'textarea', more: true }, { k: 'archived', label: 'Αρχειοθετημένο έργο', type: 'check', more: true }],
+    { k: 'c_notes', label: 'Σημειώσεις πελάτη', type: 'textarea', more: true }, { k: 'archived', label: 'Στο αρχείο (ολοκληρωμένο)', type: 'check', more: true }],
   brief: [{ k: 'wishes', label: 'Επιθυμίες', type: 'textarea' }, { k: 'budget', label: 'Budget-στόχος' },
     { k: 'uses', label: 'Χρήσεις (παιδιά, κατοικίδια, πισίνα…)', type: 'textarea', more: true },
     { k: 'style', label: 'Στυλ / αναφορές', type: 'textarea', more: true }, { k: 'care', label: 'Συντήρηση (πόσο χρόνο θέλει)', more: true }],
@@ -525,9 +564,12 @@ function editInfo(p, isNew) {
   form({ title: isNew ? 'Νέο έργο' : 'Στοιχεία έργου', fields: F.info, value: v,
     top: NATIVE ? `<button type="button" class="btn alt" style="width:100%;margin-bottom:12px" data-a="fromContacts">📇 Πελάτης από τις επαφές «${esc(db.settings.contactGroup || 'Πελάτες')}»</button>` : '',
     onSave: d => {
-      for (const k of ['name', 'code', 'area', 'location', 'start', 'nas', 'archived']) p[k] = d[k];
-      for (const k of ['name', 'phone', 'email', 'address', 'notes']) p.client[k] = d['c_' + k];
-      if (!p.code) p.code = slug(p.location || p.client.name || p.name).split('_')[0].slice(0, 10) + String(new Date().getFullYear()).slice(2);
+      if (!d.c_surname) { alert('Γράψε το επώνυμο του πελάτη.'); return false; }
+      for (const k of ['code', 'area', 'location', 'start', 'nas', 'archived']) p[k] = d[k];
+      for (const k of ['surname', 'first', 'phone', 'email', 'address', 'notes']) p.client[k] = d['c_' + k];
+      p.client.name = [p.client.first, p.client.surname].filter(Boolean).join(' ');
+      p.name = projectTitle(p);
+      if (!p.code) p.code = slug(p.client.surname).split('_')[0].slice(0, 10) + String(new Date().getFullYear()).slice(2);
       if (isNew) { db.projects.push(p); save(); closeSheet(); go({ view: 'project', id: p.id, sec: 'info' }); return false; }
     },
     onDelete: isNew ? null : () => {
@@ -829,10 +871,12 @@ window.onContacts = function (r) {
     const it = e.target.closest('[data-i]'); if (!it) return;
     const c = r.contacts[+it.dataset.i];
     const set = (k, v) => { const f = $(`#frm [name=${k}]`); if (f && v) f.value = v; };
-    set('c_name', c.name); set('c_phone', (c.phones || [])[0]); set('c_email', (c.emails || [])[0]); set('c_address', c.address);
+    const nm = c.family ? { surname: c.family, first: c.given || '' } : splitName(c.name);
+    const sn = $('#frm [name=c_surname]'), fn = $('#frm [name=c_first]');
+    if (sn) sn.value = nm.surname; if (fn) fn.value = nm.first;
+    set('c_phone', (c.phones || [])[0]); set('c_email', (c.emails || [])[0]); set('c_address', c.address);
     const extra = [(c.phones || []).slice(1).join(', '), (c.emails || []).slice(1).join(', '), c.company, c.note].filter(Boolean).join('\n');
     const notes = $('#frm [name=c_notes]'); if (notes && extra && !notes.value.includes(extra)) notes.value = [notes.value, extra].filter(Boolean).join('\n');
-    const name = $('#frm [name=name]'); if (name && !name.value) name.value = 'Κήπος ' + c.name.trim().split(/\s+/).slice(-1)[0];
     const loc = $('#frm [name=location]'); if (loc && !loc.value && c.address) loc.value = c.address.split(/[,\n]/)[0];
     el.remove();
   });
@@ -1009,7 +1053,9 @@ function act(a, ds = {}) {
         <button data-a="pdf">📄 Εξαγωγή PDF<small>Αναφορά έργου ή έγγραφο για τον πελάτη</small></button>
         <button data-a="saveMd">⬇ Αποθήκευση ΕΡΓΟ.md<small>Για τον φάκελο του έργου στο NAS</small></button>
         <button data-a="importMd">⬆ Ενημέρωση από ΕΡΓΟ.md<small>Από το NAS ή από απάντηση του Claude</small></button>
-        <button data-a="editInfo">✎ Στοιχεία / αρχειοθέτηση / διαγραφή</button></div>`);
+        ${p.archived ? '<button data-a="fromArchive">↩ Επαναφορά από το αρχείο<small>Το έργο ξαναμπαίνει στα ενεργά</small></button>'
+          : '<button data-a="toArchive">✓ Ολοκλήρωση έργου<small>Φεύγει από τη λίστα και πάει στο αρχείο</small></button>'}
+        <button data-a="editInfo">✎ Στοιχεία / διαγραφή</button></div>`);
       break;
     case 'claude': closeSheet(); claudeSheet(p); break;
     case 'claudeFile': {
@@ -1050,11 +1096,15 @@ function act(a, ds = {}) {
     })(); break;
     case 'formImgDel': formImages = formImages.filter(x => x !== ds.id); showFormImages(); break;
     case 'toggleMsg': ui.openMsg.has(ds.id) ? ui.openMsg.delete(ds.id) : ui.openMsg.add(ds.id); render(); break;
-    case 'cycleStage': { const s = p.stages[ds.i]; s.state = STATES[(STATES.indexOf(s.state) + 1) % STATES.length]; touch(p); break; }
+    case 'cycleStage': { const s = p.stages[ds.i]; s.state = STATES[(STATES.indexOf(s.state) + 1) % STATES.length]; touch(p); askArchive(p); break; }
+    case 'archive': ui.archive = ds.v === '1'; render(true); break;
+    case 'toArchive': closeSheet(); if (!confirm(`Ολοκληρώθηκε το έργο «${p.name}»; Θα φύγει από τη λίστα και θα πάει στο αρχείο.`)) return;
+      p.archived = true; p.finished = today(); save(); stack.pop(); render(true); toast('Το έργο πήγε στο αρχείο'); break;
+    case 'fromArchive': closeSheet(); p.archived = false; touch(p); toast('Το έργο επέστρεψε στα ενεργά'); break;
     case 'editStage': {
       const s = p.stages[ds.i];
       form({ title: `${ds.i}. ${STAGES[ds.i][0]}`, fields: F.stage, value: { ...s, state: `${s.state} ${STATE_NAMES[s.state]}` },
-        onSave: d => { Object.assign(s, d, { state: d.state.split(' ')[0] }); } });
+        onSave: d => { Object.assign(s, d, { state: d.state.split(' ')[0] }); setTimeout(() => askArchive(p), 100); } });
       break;
     }
     case 'addPlant': editList(p, 'plants', F.plant, null, 'Νέο φυτό', {}); break;

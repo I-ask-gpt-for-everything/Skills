@@ -72,8 +72,12 @@ main { padding: 12px 12px calc(var(--tabh, 0px) + 110px); max-width: 760px; marg
 .btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
 .act { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: #fff;
   border-radius: 10px; min-width: 44px; height: 42px; padding: 0 12px; font-size: 1rem; text-decoration: none; color: var(--ink); }
-.fab { position: fixed; right: 18px; bottom: calc(var(--tabh, 0px) + 16px); z-index: 6; width: 58px; height: 58px; border-radius: 18px; border: 0;
-  background: var(--green); color: #fff; font-size: 1.9rem; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.fab { position: fixed; right: 18px; bottom: calc(var(--tabh, 0px) + 16px); z-index: 6; width: 64px; height: 64px; border-radius: 20px; border: 0;
+  background: var(--green); box-shadow: 0 4px 14px rgba(0,0,0,.25); padding: 0; }
+/* the plus is drawn, so it stays centred whatever the phone's font size */
+.fab::before, .fab::after { content: ""; position: absolute; left: 50%; top: 50%; background: #fff; border-radius: 2px; transform: translate(-50%, -50%); }
+.fab::before { width: 28px; height: 4px; }
+.fab::after { width: 4px; height: 28px; }
 .search { width: 100%; padding: 13px 14px; font-size: 1.05rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; margin-bottom: 10px; }
 
 /* stages */
