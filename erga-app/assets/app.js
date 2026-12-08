@@ -301,7 +301,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα Κήπου» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα Κήπου 1.5</div>`;
+  <div class="mute small" style="text-align:center">Έργα Κήπου 1.6</div>`;
 }
 
 /* ---------- project ---------- */
@@ -427,7 +427,7 @@ function financeSec(p) {
   const list = fin.items.filter(i => !i.planned).sort(byDateDesc);
   const plan = fin.items.filter(i => i.planned).sort(byDateAsc);
   const pc = plantsTotal(p);
-  const row = i => `<div class="item" data-a="editFin" data-id="${i.id}"><div class="row"><div class="grow">
+  const row = i => `<div class="item" data-a="editFin" data-id="${i.id}"><div class="row wrap"><div class="grow">
     <div class="t">${esc([i.cat, i.desc].filter(Boolean).join(' · ') || i.type)}</div><div class="mute small">${i.planned ? 'έως ' : ''}${fmtDate(i.date)} · ${esc(i.type)}${i.method ? ' · ' + esc(i.method) : ''}</div></div>
     ${i.planned ? `<button class="act" data-a="paidFin" data-id="${i.id}">✓ Πληρώθηκε</button>` : ''}
     <div class="t" style="color:${i.planned ? 'var(--mute)' : i.type === 'Είσπραξη' ? 'var(--ok)' : 'var(--warn)'}">${i.type === 'Είσπραξη' ? '+' : '−'}${money(i.amount)}</div></div></div>`;
@@ -440,7 +440,7 @@ function financeSec(p) {
   <div class="card"><h3><span class="sp">📄 Προσφορά</span><button class="act" data-a="editOffer">✎</button></h3>
     <dl class="kv"><dt>Κατάσταση</dt><dd>${esc(fin.offerState || 'Δεν στάλθηκε')}${fin.offerDate ? ' · ' + fmtDate(fin.offerDate) : ''}</dd>
     <dt>Ποσό προσφοράς</dt><dd>${fin.offer ? money(fin.offer) : '—'}</dd>
-    <dt>Αποτέλεσμα</dt><dd>${money(f.profit)} <span class="mute small">(ποσό − έξοδα)</span></dd>
+    <dt>Αποτέλεσμα (ποσό − έξοδα)</dt><dd>${money(f.profit)}</dd>
     ${pc ? `<dt>Φυτά (από λίστα)</dt><dd>${money(pc)}</dd>` : ''}
     ${fin.notes ? `<dt>Σημειώσεις</dt><dd>${esc(fin.notes)}</dd>` : ''}</dl></div>
   <div class="btns"><button class="btn sm" data-a="addFin" data-type="Είσπραξη">＋ Είσπραξη</button><button class="btn alt sm" data-a="addFin" data-type="Έξοδο">＋ Έξοδο</button>
@@ -536,7 +536,7 @@ function subView(v) {
     <div class="card"><h3><span class="sp">💶 Προσφορές συνεργατών</span></h3>
       <div class="btns"><button class="btn sm" data-a="askOffer">📨 Ζήτα προσφορά</button><button class="btn alt sm" data-a="addOfferRow">＋ Προσφορά</button></div>
       ${offers.map(o => `<div class="item" data-a="editOfferRow" data-id="${o.id}" style="${o.chosen ? 'border-color:var(--green);box-shadow:inset 3px 0 0 var(--green)' : ''}">
-        <div class="row"><div class="grow"><div class="t">${esc(o.partner || 'Συνεργάτης')}</div>
+        <div class="row wrap"><div class="grow"><div class="t">${esc(o.partner || 'Συνεργάτης')}</div>
           <div class="mute small">${fmtDate(o.date)}${o.what ? ' · ' + esc(o.what) : ''}</div></div>
           <div class="t">${o.amount ? money(o.amount) : '<span class="badge warn">αναμένεται</span>'}</div></div>
         ${(o.images || []).length ? `<div class="grid" style="margin-top:6px">${o.images.map(id => `<button class="ph" data-a="subImg" data-id="${id}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
