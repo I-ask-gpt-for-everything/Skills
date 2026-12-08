@@ -174,15 +174,18 @@ function render(scrollTop) {
   const v = cur();
   const html = v.view === 'project' ? projectView(v) : homeView(v);
   $('#app').innerHTML = html;
+  // The bottom tabs grow with the phone's font size: keep the ＋ button and the last item above them.
+  const tabs = $('.tabs');
+  document.documentElement.style.setProperty('--tabh', (tabs ? tabs.offsetHeight : 0) + 'px');
   if (scrollTop) window.scrollTo(0, 0);
   fillPhotos($('#app'));
   const chip = $('.chip.on'); if (chip) chip.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
 function homeView(v) {
-  const tabs = [['projects', '🌿', 'Έργα'], ['calendar', '📅', 'Ημερολόγιο'], ['library', '🌱', 'Φυτολόγιο'], ['settings', '⚙️', 'Δεδομένα']];
+  const tabs = [['projects', '🌿', 'Έργα'], ['calendar', '📅', 'Ραντεβού'], ['library', '🌱', 'Φυτολόγιο'], ['settings', '⚙️', 'Δεδομένα']];
   const body = { projects: projectsTab, calendar: calendarTab, library: libraryTab, settings: settingsTab }[v.tab]();
-  const title = { projects: 'Έργα Κήπου', calendar: 'Ημερολόγιο', library: 'Φυτολόγιο', settings: 'Δεδομένα & ρυθμίσεις' }[v.tab];
+  const title = { projects: 'Έργα Κήπου', calendar: 'Ραντεβού', library: 'Φυτολόγιο', settings: 'Δεδομένα & ρυθμίσεις' }[v.tab];
   return `<header class="top"><h1>${title}<small>${esc(db.settings.studio || '')}</small></h1></header>
   <main>${body}</main>
   ${v.tab === 'projects' ? '<button class="fab" data-a="newProject">＋</button>' : ''}
@@ -198,9 +201,9 @@ function projectsTab() {
     const si = currentStage(p), na = nextAppointment(p), f = finance(p);
     const open = p.todos.filter(t => !t.done).length;
     return `<div class="item" data-a="open" data-id="${p.id}">
-      <div class="row"><div class="grow"><div class="t">${esc(p.name || 'Χωρίς όνομα')}</div>
-        <div class="mute">${esc([p.code, p.client.name, p.location].filter(Boolean).join(' · '))}</div></div>
-        ${p.archived ? '<span class="badge grey">αρχείο</span>' : si === null ? '<span class="badge">🟢 τέλος</span>' : `<span class="badge">${si}. ${esc(STAGES[si][0])}</span>`}</div>
+      <div class="t">${esc(p.name || 'Χωρίς όνομα')}</div>
+      <div class="mute" style="overflow-wrap:anywhere">${esc([p.client.name, p.location, p.code].filter(Boolean).join(' · '))}</div>
+      <div style="margin-top:6px">${p.archived ? '<span class="badge grey">αρχείο</span>' : si === null ? '<span class="badge">🟢 τέλος</span>' : `<span class="badge" style="white-space:normal">${si}. ${esc(STAGES[si][0])}</span>`}</div>
       <div class="progress"><i style="width:${Math.round(stageProgress(p) * 100)}%"></i></div>
       <div class="mute small">${[na ? `📅 ${fmtDate(na.date)} ${esc(na.time || '')} ${esc(na.title || na.type)}` : '',
         open ? `☐ ${open} εκκρεμ.` : '', f.agreed ? `💶 υπόλοιπο ${money(f.due)}` : ''].filter(Boolean).join(' &nbsp; ')}</div>
@@ -265,7 +268,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα Κήπου» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα Κήπου 1.2</div>`;
+  <div class="mute small" style="text-align:center">Έργα Κήπου 1.3</div>`;
 }
 
 /* ---------- project ---------- */
