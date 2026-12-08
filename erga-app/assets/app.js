@@ -84,7 +84,7 @@ function load() {
   let d;
   try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) { d = null; }
   if (!d) d = { projects: [], library: SEED_LIBRARY.map(([latin, greek, cat]) => ({ id: uid(), latin, greek, cat })), settings: { studio: 'greeNPhoria' } };
-  d.projects ||= []; d.library ||= []; d.settings ||= {};
+  d.projects ||= []; d.library ||= []; d.settings ||= {}; d.partners ||= [];
   d.projects.forEach(fixProject);
   return d;
 }
@@ -103,7 +103,7 @@ function fixProject(p) {
   p.name = projectTitle(p); p.brief ||= {}; p.site ||= {}; p.finance ||= { items: [] }; p.finance.items ||= [];
   p.stages ||= STAGES.map(([, mode]) => ({ state: '⬜', mode, files: '', note: '' }));
   while (p.stages.length < STAGES.length) p.stages.push({ state: '⬜', mode: STAGES[p.stages.length][1], files: '', note: '' });
-  for (const k of ['diary', 'comms', 'plants', 'photos', 'todos', 'decisions']) p[k] ||= [];
+  for (const k of ['diary', 'comms', 'plants', 'photos', 'todos', 'decisions', 'subs']) p[k] ||= [];
   return p;
 }
 const proj = id => db.projects.find(p => p.id === id);
@@ -195,7 +195,7 @@ window.goBack = function () {
 /* ---------- rendering ---------- */
 function render(scrollTop) {
   const v = cur();
-  const html = v.view === 'project' ? projectView(v) : homeView(v);
+  const html = v.view === 'sub' ? subView(v) : v.view === 'partners' ? partnersView() : v.view === 'project' ? projectView(v) : homeView(v);
   $('#app').innerHTML = html;
   // The bottom tabs grow with the phone's font size: keep the ＋ button and the last item above them.
   const tabs = $('.tabs');
@@ -280,7 +280,9 @@ function libraryTab() {
 
 function settingsTab() {
   const n = db.projects.length, used = Math.round((localStorage.getItem(KEY) || '').length / 1024);
-  return `<div class="card"><h3>Γραφείο</h3>
+  return `<div class="card" data-a="partners"><h3><span class="sp">👷 Συνεργάτες</span><span class="badge">${db.partners.length}</span></h3>
+    <div class="mute">Μαραγκοί, σιδεράδες, μάρμαρα… Για τις προσφορές των υποέργων.</div></div>
+  <div class="card"><h3>Γραφείο</h3>
     <div class="kv"><dt>Όνομα στα PDF</dt><dd>${esc(db.settings.studio || '—')}</dd>
     <dt>Στοιχεία επικοινωνίας</dt><dd>${esc(db.settings.contact || '—')}</dd>
     <dt>Ετικέτα πελατών</dt><dd>${esc(db.settings.contactGroup || 'Πελάτες')}</dd></div>
@@ -299,18 +301,18 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα Κήπου» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα Κήπου 1.4</div>`;
+  <div class="mute small" style="text-align:center">Έργα Κήπου 1.5</div>`;
 }
 
 /* ---------- project ---------- */
-const SECTIONS = [['info', 'Στοιχεία'], ['diary', 'Ημερολόγιο'], ['comms', 'Επικοινωνία'], ['stages', 'Στάδια'],
-  ['plants', 'Φυτά'], ['finance', 'Οικονομικά'], ['photos', 'Φωτογραφίες'], ['todos', 'Εκκρεμότητες']];
+const SECTIONS = [['info', 'Στοιχεία'], ['subs', 'Υποέργα'], ['diary', 'Ημερολόγιο'], ['comms', 'Επικοινωνία'],
+  ['plants', 'Φυτά'], ['finance', 'Οικονομικά'], ['photos', 'Φωτογραφίες'], ['todos', 'Εκκρεμότητες'], ['stages', 'Στάδια']];
 
 function projectView(v) {
   const p = proj(v.id);
   if (!p) { stack.pop(); return homeView(cur()); }
   const sec = v.sec || 'info';
-  const body = { info: infoSec, diary: diarySec, comms: commsSec, stages: stagesSec, plants: plantsSec, finance: financeSec, photos: photosSec, todos: todosSec }[sec](p);
+  const body = { info: infoSec, subs: subsSec, diary: diarySec, comms: commsSec, stages: stagesSec, plants: plantsSec, finance: financeSec, photos: photosSec, todos: todosSec }[sec](p);
   const fab = { diary: 'addDiary', comms: 'addComm', plants: 'addPlant', finance: 'addFin', photos: 'addPhoto' }[sec];
   return `<div class="stick"><header class="top"><button class="ib" data-a="back">←</button>
     <h1>${esc(p.name)}<small>${esc([p.client.name, p.archived ? 'στο αρχείο' : ''].filter(Boolean).join(' · '))}</small></h1>
@@ -319,7 +321,7 @@ function projectView(v) {
   <main>${body}</main>${fab ? `<button class="fab" data-a="${fab}" aria-label="Νέο"></button>` : ''}`;
 }
 function badgeCount(p, k) {
-  const n = { comms: p.comms.length, plants: p.plants.length, photos: p.photos.length, todos: p.todos.filter(t => !t.done).length }[k];
+  const n = { subs: p.subs.length, comms: p.comms.length, plants: p.plants.length, photos: p.photos.length, todos: p.todos.filter(t => !t.done).length }[k];
   return n ? ` <span class="mute small">${n}</span>` : '';
 }
 
@@ -434,6 +436,7 @@ function financeSec(p) {
     <div class="stat"><div class="n pos">${money(f.inc)}</div><div class="l">Εισπράχθηκαν</div></div>
     <div class="stat"><div class="n ${f.due > 0 ? 'neg' : ''}">${money(f.due)}</div><div class="l">Υπόλοιπο πελάτη</div></div>
     <div class="stat"><div class="n">${money(f.exp)}</div><div class="l">Έξοδα</div></div></div>
+  ${subsFinanceCard(p)}
   <div class="card"><h3><span class="sp">📄 Προσφορά</span><button class="act" data-a="editOffer">✎</button></h3>
     <dl class="kv"><dt>Κατάσταση</dt><dd>${esc(fin.offerState || 'Δεν στάλθηκε')}${fin.offerDate ? ' · ' + fmtDate(fin.offerDate) : ''}</dd>
     <dt>Ποσό προσφοράς</dt><dd>${fin.offer ? money(fin.offer) : '—'}</dd>
@@ -474,6 +477,178 @@ function askArchive(p) {
     if (!confirm(`Όλα τα στάδια του «${p.name}» ολοκληρώθηκαν. Να πάει το έργο στο αρχείο;`)) return;
     p.archived = true; p.finished = today(); save(); stack = [stack[0]]; render(true); toast('Το έργο πήγε στο αρχείο');
   }, 50);
+}
+
+/* ---------- sub-projects (υποέργα) ---------- */
+const SUB_KINDS = ['Εξωτερική κουζίνα', 'Πέργκολα', 'Έπιπλα', 'Φυτοδοχεία', 'Πλακόστρωση', 'Φωτισμός', 'Άρδευση', 'Περίφραξη', 'Ξύλινο deck', 'Σιντριβάνι / νερό'];
+const SUB_STATES = ['Ζητήθηκε', 'Σε προσφορές', 'Εγκρίθηκε', 'Σε κατασκευή', 'Παραδόθηκε', 'Ακυρώθηκε'];
+function fixSub(x) { x.reqs ||= []; x.images ||= []; x.offers ||= []; x.state ||= 'Ζητήθηκε'; return x; }
+function subCost(x) {
+  const chosen = x.offers.filter(o => o.chosen);
+  return chosen.reduce((s, o) => s + num(o.amount), 0);
+}
+function subBadge(state) {
+  const cls = state === 'Παραδόθηκε' ? '' : state === 'Ακυρώθηκε' ? 'grey' : state === 'Ζητήθηκε' || state === 'Σε προσφορές' ? 'warn' : '';
+  return `<span class="badge ${cls}">${esc(state)}</span>`;
+}
+function subsSec(p) {
+  p.subs.forEach(fixSub);
+  return `<div class="btns"><button class="btn sm" data-a="newSub">＋ Υποέργο</button></div>
+  ${p.subs.map(x => {
+    const cost = subCost(x), price = num(x.price), waiting = x.offers.filter(o => !o.amount).length;
+    return `<div class="item" data-a="openSub" data-id="${x.id}">
+      <div class="t">${esc(x.title)}</div>
+      <div style="margin:4px 0">${subBadge(x.state)}</div>
+      <div class="mute">${[price ? 'Πελάτης ' + money(price) : '', cost ? 'Κόστος ' + money(cost) : '', price && cost ? 'Κέρδος ' + money(price - cost) : ''].filter(Boolean).join(' · ') || ''}</div>
+      <div class="mute small">${x.reqs.length} ζητούμενα · ${x.offers.length} προσφορές${waiting ? ` (${waiting} αναμένονται)` : ''}</div></div>`;
+  }).join('') || '<div class="empty">Κανένα υποέργο. Π.χ. εξωτερική κουζίνα, πέργκολα, φυτοδοχεία.</div>'}`;
+}
+function subsFinanceCard(p) {
+  if (!p.subs.length) return '';
+  let tp = 0, tc = 0;
+  const rows = p.subs.filter(x => x.state !== 'Ακυρώθηκε').map(x => {
+    fixSub(x); const c = subCost(x), pr = num(x.price); tp += pr; tc += c;
+    return `<dt>${esc(x.title)}</dt><dd>${pr ? money(pr) : '—'} <span class="mute small">κόστος ${c ? money(c) : '—'}</span></dd>`;
+  }).join('');
+  return `<div class="card"><h3>🧱 Υποέργα</h3><dl class="kv">${rows}<dt><b>Σύνολο</b></dt><dd><b>${money(tp)}</b> <span class="mute small">κόστος ${money(tc)} · κέρδος ${money(tp - tc)}</span></dd></dl></div>`;
+}
+function subView(v) {
+  const p = proj(v.id), x = p && p.subs.find(s => s.id === v.sid);
+  if (!x) { stack.pop(); return cur().view === 'project' ? projectView(cur()) : homeView(cur()); }
+  fixSub(x);
+  const cost = subCost(x), price = num(x.price);
+  const offers = [...x.offers].sort((a, b) => (b.chosen ? 1 : 0) - (a.chosen ? 1 : 0) || byDateDesc(a, b));
+  return `<div class="stick"><header class="top"><button class="ib" data-a="back">←</button>
+    <h1>${esc(x.title)}<small>${esc(p.name)}</small></h1><button class="ib" data-a="editSub">✎</button></header></div>
+  <main>
+    <div class="chips" style="position:static;border:0;padding:0 0 10px;background:none;flex-wrap:wrap">${SUB_STATES.map(st =>
+      `<button class="chip ${x.state === st ? 'on' : ''}" data-a="subState" data-k="${st}">${st}</button>`).join('')}</div>
+    <div class="stats">
+      <div class="stat" data-a="subPrice"><div class="n">${price ? money(price) : '＋'}</div><div class="l">Τιμή πελάτη ✎</div></div>
+      <div class="stat"><div class="n">${cost ? money(cost) : '—'}</div><div class="l">Κόστος (επιλεγμένη)</div></div>
+      ${price && cost ? `<div class="stat"><div class="n ${price - cost < 0 ? 'neg' : 'pos'}">${money(price - cost)}</div><div class="l">Κέρδος</div></div>` : ''}</div>
+    <div class="card"><h3>📝 Ζητούμενα πελάτη</h3>
+      <div class="addline"><input id="newReq" placeholder="π.χ. πάγκος γρανίτης 2,5μ" enterkeyhint="done"><button class="btn sm" data-a="addReq">＋</button></div>
+      ${x.reqs.map(r => `<div class="chk" data-a="editReq" data-id="${r.id}"><div class="grow">• ${esc(r.text)}</div></div>`).join('') || '<div class="mute">Γράψε τι ζήτησε ο πελάτης.</div>'}
+      ${x.notes ? `<div class="mute" style="margin-top:8px;white-space:pre-wrap">${esc(x.notes)}</div>` : ''}
+      <div class="grid" style="margin-top:10px">${x.images.map(id => `<button class="ph" data-a="subImg" data-id="${id}"><img data-photo="${id}" alt=""></button>`).join('')}</div>
+      <div class="btns"><button class="btn alt sm" data-a="subAddImg" data-cam="1">📷 Φωτό</button><button class="btn alt sm" data-a="subAddImg">🖼 Σχέδιο / αναφορά</button></div></div>
+    <div class="card"><h3><span class="sp">💶 Προσφορές συνεργατών</span></h3>
+      <div class="btns"><button class="btn sm" data-a="askOffer">📨 Ζήτα προσφορά</button><button class="btn alt sm" data-a="addOfferRow">＋ Προσφορά</button></div>
+      ${offers.map(o => `<div class="item" data-a="editOfferRow" data-id="${o.id}" style="${o.chosen ? 'border-color:var(--green);box-shadow:inset 3px 0 0 var(--green)' : ''}">
+        <div class="row"><div class="grow"><div class="t">${esc(o.partner || 'Συνεργάτης')}</div>
+          <div class="mute small">${fmtDate(o.date)}${o.what ? ' · ' + esc(o.what) : ''}</div></div>
+          <div class="t">${o.amount ? money(o.amount) : '<span class="badge warn">αναμένεται</span>'}</div></div>
+        ${(o.images || []).length ? `<div class="grid" style="margin-top:6px">${o.images.map(id => `<button class="ph" data-a="subImg" data-id="${id}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
+        <div class="btns" style="margin:8px 0 0"><button class="act" data-a="chooseOffer" data-id="${o.id}">${o.chosen ? '✓ Επιλεγμένη' : 'Επιλογή'}</button></div></div>`).join('')
+      || '<div class="mute">Καμία προσφορά ακόμη. Με το «Ζήτα προσφορά» στέλνεις τα ζητούμενα σε συνεργάτη από Viber ή email.</div>'}</div>
+  </main>`;
+}
+function subForm(p, x) {
+  const isNew = !x;
+  x ||= fixSub({ id: uid(), title: '', state: 'Ζητήθηκε', created: today() });
+  form({ title: isNew ? 'Νέο υποέργο' : 'Υποέργο',
+    fields: [{ k: 'title', label: 'Τι', list: 'subKinds' }, { k: 'price', label: 'Τιμή προς πελάτη €', type: 'money' },
+      { k: 'notes', label: 'Σημειώσεις / διαστάσεις', type: 'textarea', more: true }, { k: 'state', label: 'Κατάσταση', type: 'select', options: SUB_STATES, more: true },
+      { k: 'nas', label: 'Φάκελος σχεδίων (NAS)', more: true }],
+    value: x, extra: `<datalist id="subKinds">${SUB_KINDS.map(k => `<option value="${esc(k)}">`).join('')}</datalist>`,
+    onSave: d => {
+      if (!d.title) { alert('Γράψε τι είναι το υποέργο.'); return false; }
+      Object.assign(x, d);
+      if (isNew) { p.subs.push(x); save(); closeSheet(); go({ view: 'sub', id: p.id, sid: x.id }); return false; }
+    },
+    onDelete: isNew ? null : () => {
+      if (!confirmDel(`το υποέργο «${x.title}» με τις προσφορές του`)) return false;
+      [...x.images, ...x.offers.flatMap(o => o.images || [])].forEach(id => delPhoto(id));
+      p.subs = p.subs.filter(y => y !== x); save(); closeSheet(); stack.pop(); render(true); return false;
+    } });
+}
+function newSubMenu(p) {
+  openSheet(`<h2><span>Νέο υποέργο</span><button data-a="close">✕</button></h2><div class="menu">
+    ${SUB_KINDS.map(k => `<button data-a="newSubKind" data-k="${esc(k)}">${esc(k)}</button>`).join('')}
+    <button data-a="newSubKind" data-k="">✎ Άλλο…</button></div>`);
+}
+function partnerNames() { return db.partners.map(x => x.name).sort((a, b) => a.localeCompare(b, 'el')); }
+function offerForm(p, x, o) {
+  const isNew = !o;
+  o ||= { id: uid(), date: today(), images: [] };
+  formImages = [...(o.images || [])];
+  const before = new Set(formImages);
+  const names = partnerNames();
+  form({ title: isNew ? 'Νέα προσφορά' : 'Προσφορά',
+    fields: [{ k: 'partner', label: 'Συνεργάτης', type: 'select', options: ['', ...names, '＋ Νέος συνεργάτης…'] }, { k: 'amount', label: 'Ποσό €', type: 'money' },
+      { k: 'what', label: 'Τι περιλαμβάνει', more: true }, { k: 'date', label: 'Ημερομηνία', type: 'date', more: true },
+      { k: 'note', label: 'Σημειώσεις', type: 'textarea', more: true }, { k: 'chosen', label: 'Επιλεγμένη (αυτή μετράει ως κόστος)', type: 'check', more: true }],
+    value: o, extra: imagesField.replace('Στιγμιότυπα συνομιλίας', 'Η προσφορά (φωτογραφία / στιγμιότυπο)'),
+    onSave: d => {
+      if (d.partner === '＋ Νέος συνεργάτης…') d.partner = '';
+      [...before].filter(id => !formImages.includes(id)).forEach(id => delPhoto(id));
+      Object.assign(o, d, { images: formImages });
+      if (o.chosen) x.offers.forEach(y => { if (y !== o) y.chosen = false; });
+      if (isNew) x.offers.push(o);
+      if (o.chosen && x.state === 'Σε προσφορές') x.state = 'Εγκρίθηκε';
+    },
+    onDelete: isNew ? null : () => { if (!confirmDel('η προσφορά')) return false; (o.images || []).forEach(id => delPhoto(id)); x.offers = x.offers.filter(y => y !== o); } });
+  const sel = $('#frm [name=partner]');
+  sel.addEventListener('change', () => {
+    if (sel.value !== '＋ Νέος συνεργάτης…') return;
+    const n = (prompt('Όνομα συνεργάτη (και ειδικότητα, π.χ. «Παπάς μαραγκός»):') || '').trim();
+    if (!n) { sel.value = ''; return; }
+    db.partners.push({ id: uid(), name: n }); save();
+    sel.insertAdjacentHTML('afterbegin', `<option>${esc(n)}</option>`); sel.value = n;
+  });
+  showFormImages();
+}
+function offerRequestText(p, x, partner) {
+  return `Καλησπέρα,\nθα ήθελα προσφορά για: ${x.title}${p.location ? ' (' + p.location + ')' : ''}.\n`
+    + (x.reqs.length ? `\nΖητούμενα:\n${x.reqs.map(r => '• ' + r.text).join('\n')}\n` : '')
+    + (x.notes ? `\n${x.notes}\n` : '')
+    + (x.images.length ? `\nΣας στέλνω και ${x.images.length === 1 ? 'μία εικόνα' : x.images.length + ' εικόνες'}.\n` : '')
+    + `\nΕυχαριστώ,\n${db.settings.studio || ''}`;
+}
+async function askOffer(p, x) {
+  const names = partnerNames();
+  form({ title: '📨 Ζήτα προσφορά', saveLabel: 'Αποστολή',
+    fields: [{ k: 'partner', label: 'Σε ποιον', type: 'select', options: ['', ...names] }, { k: 'pics', label: 'Μαζί οι εικόνες', type: 'check', def: true }],
+    extra: `<div class="mute small">Ανοίγει η κοινοποίηση: διάλεξε Viber, WhatsApp ή email. Η εφαρμογή σημειώνει ότι η προσφορά αναμένεται.</div>`,
+    onSave: d => {
+      const text = offerRequestText(p, x, d.partner);
+      x.offers.push({ id: uid(), partner: d.partner, date: today(), amount: '', images: [], what: '' });
+      if (x.state === 'Ζητήθηκε') x.state = 'Σε προσφορές';
+      (async () => {
+        if (!NATIVE) { console.log(text); return; }
+        NATIVE.shareStart();
+        if (d.pics) { let n = 0; for (const id of x.images) { const data = await getPhoto(id); if (data) NATIVE.shareAdd(`${slug(x.title)}_${++n}.jpg`, 'image/jpeg', data.split(',')[1], false); } }
+        NATIVE.shareSend(`Προσφορά: ${x.title}`, text);
+      })();
+    } });
+}
+
+/* ---------- partners (συνεργάτες) ---------- */
+function partnersView() {
+  const list = [...db.partners].sort((a, b) => a.name.localeCompare(b.name, 'el'));
+  const offersOf = n => db.projects.flatMap(p => p.subs.flatMap(x => (x.offers || []).filter(o => o.partner === n))).length;
+  return `<div class="stick"><header class="top"><button class="ib" data-a="back">←</button><h1>Συνεργάτες</h1></header></div>
+  <main><div class="btns"><button class="btn sm" data-a="editPartner">＋ Νέος</button>${NATIVE ? '<button class="btn alt sm" data-a="partnerContacts">📇 Από επαφές</button>' : ''}</div>
+  ${list.map(x => `<div class="item" data-a="editPartner" data-id="${x.id}"><div class="row"><div class="grow">
+    <div class="t">${esc(x.name)}</div><div class="mute">${esc([x.trade, x.phone].filter(Boolean).join(' · '))}${offersOf(x.name) ? ` · ${offersOf(x.name)} προσφορές` : ''}</div></div>
+    ${x.phone ? `<a class="act" href="${esc(telLink(x.phone))}">📞</a><a class="act" href="${esc(viberLink(x.phone))}">💬</a>` : ''}</div></div>`).join('')
+  || '<div class="empty">Κανένας συνεργάτης. Πρόσθεσέ τους ή φέρε τους από την ετικέτα επαφών «Συνεργάτες».</div>'}</main>`;
+}
+function partnerContacts(r) {
+  const has = n => db.partners.some(x => x.name === n);
+  const el = overlay(`<div class="card small">Πάτα όσους θέλεις να μπουν στους συνεργάτες.</div>
+    <div id="clist">${r.contacts.map((c, i) => `<div class="item" data-i="${i}"><div class="t">${has(c.name) ? '✓ ' : ''}${esc(c.name)}</div>
+      <div class="mute small">${esc([c.company, ...(c.phones || [])].filter(Boolean).join(' · '))}</div></div>`).join('') || '<div class="empty">Η ετικέτα δεν έχει επαφές.</div>'}</div>`);
+  el.addEventListener('click', e => {
+    const it = e.target.closest('[data-i]'); if (!it) return;
+    const c = r.contacts[+it.dataset.i];
+    const old = db.partners.find(x => x.name === c.name);
+    const v = { name: c.name, phone: (c.phones || [])[0] || '', email: (c.emails || [])[0] || '', trade: c.company || c.note || '' };
+    if (old) Object.keys(v).forEach(k => { if (v[k] && !old[k]) old[k] = v[k]; }); else db.partners.push({ id: uid(), ...v });
+    save(); it.querySelector('.t').textContent = '✓ ' + c.name;
+    if (cur().view === 'partners') render();
+  });
 }
 
 /* ---------- generic form sheet ---------- */
@@ -687,6 +862,19 @@ function projectMarkdown(p, opts = {}) {
     L.push('', '## Επικοινωνία με τον πελάτη');
     [...p.comms].sort(byDateAsc).forEach(m => L.push('', `### ${m.date} ${m.time || ''} · ${m.channel} · ${m.dir}${m.subject ? ' · ' + m.subject : ''}`, '', m.text));
   }
+  if (opts.subs !== false && p.subs.length) {
+    L.push('', '## Υποέργα');
+    for (const x of p.subs) {
+      const c = subCost(x);
+      L.push('', `### ${x.title} (${x.state})`);
+      if (x.reqs.length) { L.push('Ζητούμενα πελάτη:'); x.reqs.forEach(r => L.push(`- ${r.text}`)); }
+      if (x.notes) L.push(`Σημειώσεις: ${x.notes.replace(/\n/g, ' ')}`);
+      if (opts.finance !== false) {
+        x.offers.forEach(o => L.push(`- Προσφορά ${o.partner || '—'}: ${o.amount ? o.amount + ' €' : 'αναμένεται'}${o.what ? ' · ' + o.what : ''}${o.chosen ? ' ✓ επιλέχθηκε' : ''}`));
+        L.push(`Τιμή πελάτη: ${x.price || '—'} € · Κόστος: ${c || '—'} €`);
+      }
+    }
+  }
   if (p.photos.length) {
     L.push('', '## Φωτογραφίες στο κινητό');
     p.photos.forEach(x => L.push(`- ${x.date} · ${x.cat}${x.caption ? ' · ' + x.caption : ''}`));
@@ -750,7 +938,7 @@ function claudeSheet(p) {
     fields: [{ k: 'ask', label: 'Τι θέλεις να κάνει ο Claude;', type: 'big', ph: 'π.χ. Με βάση την επικοινωνία, φτιάξε προσχέδιο και λίστα φυτών για το στάδιο 2.' },
       { k: 'comms', label: 'Μαζί η επικοινωνία με τον πελάτη', type: 'check', def: true }, { k: 'diary', label: 'Μαζί το ημερολόγιο', type: 'check', def: true },
       { k: 'plants', label: 'Μαζί η λίστα φυτών', type: 'check', def: true }, { k: 'finance', label: 'Μαζί τα οικονομικά', type: 'check', def: false },
-      { k: 'shots', label: 'Μαζί τα στιγμιότυπα της επικοινωνίας', type: 'check', def: true }, { k: 'plan', label: 'Μαζί το γενικό σχέδιο', type: 'check', def: true }],
+      { k: 'shots', label: 'Μαζί τα στιγμιότυπα και οι εικόνες υποέργων', type: 'check', def: true }, { k: 'plan', label: 'Μαζί το γενικό σχέδιο', type: 'check', def: true }],
     extra: `<button type="button" class="btn alt" style="width:100%;margin-top:4px" data-a="claudeFile">Αποστολή ως αρχείο ΕΡΓΟ.md</button>
       <div class="mute small" style="margin-top:8px">Στο παράθυρο που ανοίγει διάλεξε την εφαρμογή Claude. Αν η εφαρμογή κρατήσει μόνο τις εικόνες χωρίς το κείμενο, στείλε «ως αρχείο».</div>`,
     onSave: d => { claudeSend(p, d, false); } });
@@ -761,6 +949,7 @@ async function claudeSend(p, d, asFile) {
   const ids = [];
   if (d.plan) { const pl = p.photos.find(x => x.cat === 'Σχέδιο'); if (pl) ids.push(pl.id); }
   if (d.shots && d.comms) for (const m of [...p.comms].sort(byDateAsc)) ids.push(...(m.images || []));
+  if (d.shots) for (const x of p.subs) ids.push(...x.images);
   NATIVE.shareStart();
   if (asFile) NATIVE.shareAdd(`ΕΡΓΟ_${p.code || slug(p.name)}.md`, 'text/markdown', text, true);
   let n = 0;
@@ -785,7 +974,7 @@ function pdfSheet(p) {
       { k: 'plants', label: 'Λίστα φυτών', type: 'check', def: true }, { k: 'prices', label: 'Τιμές φυτών', type: 'check', def: false },
       { k: 'diary', label: 'Ημερολόγιο', type: 'check', def: true }, { k: 'todos', label: 'Εκκρεμότητες & αποφάσεις', type: 'check', def: true },
       { k: 'finance', label: 'Οικονομικά', type: 'check', def: false }, { k: 'comms', label: 'Επικοινωνία', type: 'check', def: false },
-      { k: 'photos', label: 'Φωτογραφίες', type: 'check', def: false }],
+      { k: 'subs', label: 'Υποέργα', type: 'check', def: true }, { k: 'photos', label: 'Φωτογραφίες', type: 'check', def: false }],
     onSave: d => { printProject(p, d); } });
   $('#frm [name=kind]').addEventListener('change', e => {
     const client = e.target.value === 'Για τον πελάτη';
@@ -827,6 +1016,11 @@ async function printProject(p, o) {
   }
   if (o.comms && p.comms.length) h += `<h2>Επικοινωνία</h2><table>${[...p.comms].sort(byDateAsc).map(m =>
     `<tr><td style="width:24%">${fmtDate(m.date)} ${esc(m.time || '')}<br>${esc(m.channel)} · ${esc(m.dir)}</td><td class="pre">${m.subject ? `<b>${esc(m.subject)}</b>\n` : ''}${esc(m.text)}</td></tr>`).join('')}</table>`;
+  if (o.subs && p.subs.length) {
+    h += `<h2>Υποέργα</h2>` + p.subs.map(x => `<h3 style="margin:8pt 0 2pt">${esc(x.title)} <span style="font-weight:400;font-size:9pt">· ${esc(x.state)}${x.price ? ' · ' + money(x.price) : ''}</span></h3>
+      ${x.reqs.length ? `<ul style="margin:2pt 0 4pt">${x.reqs.map(r => `<li>${esc(r.text)}</li>`).join('')}</ul>` : ''}${x.notes ? `<div class="pre">${esc(x.notes)}</div>` : ''}
+      ${o.finance && x.offers.length ? `<table><tr><th>Συνεργάτης</th><th>Τι</th><th class="num">Ποσό</th></tr>${x.offers.map(f => `<tr><td>${f.chosen ? '✓ ' : ''}${esc(f.partner || '')}</td><td>${esc(f.what || '')}</td><td class="num">${f.amount ? money(f.amount) : 'αναμένεται'}</td></tr>`).join('')}</table>` : ''}`).join('');
+  }
   if (o.photos) {
     const ph = p.photos.filter(x => x.cat !== 'Σχέδιο' && x.cat !== 'Έγγραφο');
     if (ph.length) h += `<h2>Φωτογραφίες</h2><div class="pgrid">${ph.map(x => `<figure><img data-photo="${x.id}"><figcaption>${fmtDate(x.date)} · ${esc(x.cat)}${x.caption ? ' · ' + esc(x.caption) : ''}</figcaption></figure>`).join('')}</div>`;
@@ -846,19 +1040,26 @@ function overlay(html) {
   el.addEventListener('click', e => { if (e.target.closest('[data-a="ovClose"]')) el.remove(); });
   document.body.appendChild(el); return el;
 }
+let contactsMode = 'client';
+function loadContacts(mode) {
+  contactsMode = mode;
+  NATIVE.loadContacts(mode === 'partner' ? db.settings.partnerGroup || 'Συνεργάτες' : db.settings.contactGroup || 'Πελάτες');
+}
 window.onContacts = function (r) {
-  const group = db.settings.contactGroup || 'Πελάτες';
+  const partner = contactsMode === 'partner';
+  const group = partner ? db.settings.partnerGroup || 'Συνεργάτες' : db.settings.contactGroup || 'Πελάτες';
   if (r.denied) { alert('Χωρίς άδεια για τις επαφές δεν μπορώ να τις διαβάσω. Μπορείς να τη δώσεις από Ρυθμίσεις → Εφαρμογές → Έργα Κήπου → Άδειες.'); return; }
   if (r.error) { alert('Σφάλμα επαφών: ' + r.error); return; }
   if (!r.found) {
-    const el = overlay(`<div class="card">Δεν βρέθηκε ετικέτα «${esc(group)}» στις επαφές. Διάλεξε ποια ετικέτα έχει τους πελάτες σου:</div>
-      ${r.groups.map(g => `<div class="item" data-g="${esc(g)}">${esc(g)}</div>`).join('') || '<div class="empty">Δεν υπάρχουν ετικέτες. Φτιάξε μία «Πελάτες» στις Επαφές.</div>'}`);
+    const el = overlay(`<div class="card">Δεν βρέθηκε ετικέτα «${esc(group)}» στις επαφές. Διάλεξε ποια ετικέτα έχει τους ${partner ? 'συνεργάτες' : 'πελάτες'} σου:</div>
+      ${r.groups.map(g => `<div class="item" data-g="${esc(g)}">${esc(g)}</div>`).join('') || '<div class="empty">Δεν υπάρχουν ετικέτες. Φτιάξε μία «${esc(group)}» στις Επαφές.</div>'}`);
     el.addEventListener('click', e => {
       const g = e.target.closest('[data-g]'); if (!g) return;
-      db.settings.contactGroup = g.dataset.g; save(); el.remove(); NATIVE.loadContacts(g.dataset.g);
+      db.settings[partner ? 'partnerGroup' : 'contactGroup'] = g.dataset.g; save(); el.remove(); loadContacts(contactsMode);
     });
     return;
   }
+  if (partner) return partnerContacts(r);
   const used = new Set(db.projects.map(p => p.client.name));
   const el = overlay(`<input class="search" placeholder="Αναζήτηση…" id="cq">
     <div id="clist">${r.contacts.map((c, i) => `<div class="item" data-i="${i}"><div class="t">${esc(c.name)} ${used.has(c.name) ? '<span class="badge grey">έχει έργο</span>' : ''}</div>
@@ -987,6 +1188,7 @@ async function restore() {
   if (merge) {
     for (const p of b.data.projects) { const i = db.projects.findIndex(x => x.id === p.id); if (i >= 0) db.projects[i] = fixProject(p); else db.projects.push(fixProject(p)); }
     for (const l of b.data.library || []) if (!db.library.some(x => x.latin === l.latin)) db.library.push(l);
+    for (const x of b.data.partners || []) if (!db.partners.some(y => y.name === x.name)) db.partners.push(x);
   } else db = { ...b.data, projects: b.data.projects.map(fixProject) };
   for (const [id, data] of Object.entries(b.photos || {})) if (data) await putPhoto(id, data);
   thumbs.clear(); save(); render(true); toast('Η επαναφορά ολοκληρώθηκε');
@@ -1004,11 +1206,12 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'newTodo') { e.preventDefault(); act('addTodo'); }
   if (e.target.id === 'newDecision') { e.preventDefault(); act('addDecision'); }
   if (e.target.id === 'quickNote') { e.preventDefault(); act('quickNote'); }
+  if (e.target.id === 'newReq') { e.preventDefault(); act('addReq'); }
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
   if (!sheetSubmit) return;
-  const v = cur(), p = v.view === 'project' ? proj(v.id) : null;
+  const v = cur(), p = v.id ? proj(v.id) : null;
   const r = sheetSubmit.onSave(readForm());
   if (r === false) return;
   closeSheet();
@@ -1018,7 +1221,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]');
   if (!el) return;
   if (el.tagName === 'A') return;
-  if (['cycleStage', 'toCal', 'toggleMsg', 'paidFin', 'msgImg'].includes(el.dataset.a)) e.stopPropagation();
+  if (['cycleStage', 'toCal', 'toggleMsg', 'paidFin', 'msgImg', 'subImg', 'chooseOffer'].includes(el.dataset.a)) e.stopPropagation();
   if (el.type === 'checkbox' && el.dataset.a !== 'toggleTodo') return;
   act(el.dataset.a, el.dataset);
 });
@@ -1031,7 +1234,7 @@ window.addEventListener('resize', () => setTimeout(keepVisible, 100));
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 
 function act(a, ds = {}) {
-  const v = cur(), p = v.view === 'project' ? proj(v.id) : null;
+  const v = cur(), p = v.id ? proj(v.id) : null, sub = p && v.sid ? p.subs.find(x => x.id === v.sid) : null;
   const find = (list) => list.find(x => x.id === ds.id);
   switch (a) {
     case 'tab': replace({ view: 'home', tab: ds.k }); break;
@@ -1181,7 +1384,52 @@ function act(a, ds = {}) {
       p.comms.push({ id: uid(), channel: last ? last.channel : 'Viber', dir: 'Από πελάτη', date: today(), time: nowTime(), text: '', images });
       touch(p); toast('Το στιγμιότυπο μπήκε στην επικοινωνία');
     })(); break;
-    case 'fromContacts': NATIVE.loadContacts(db.settings.contactGroup || 'Πελάτες'); break;
+    case 'fromContacts': loadContacts('client'); break;
+    case 'partners': go({ view: 'partners' }); break;
+    case 'partnerContacts': loadContacts('partner'); break;
+    case 'editPartner': {
+      const item = ds.id ? db.partners.find(x => x.id === ds.id) : null, x = item || { id: uid() };
+      form({ title: item ? 'Συνεργάτης' : 'Νέος συνεργάτης', value: x,
+        fields: [{ k: 'name', label: 'Όνομα' }, [{ k: 'trade', label: 'Ειδικότητα', ph: 'μαραγκός, σιδεράς…' }, { k: 'phone', label: 'Τηλέφωνο', type: 'tel' }],
+          { k: 'email', label: 'Email', type: 'email', more: true }, { k: 'notes', label: 'Σημειώσεις', type: 'textarea', more: true }],
+        onSave: d => { if (!d.name) return false; Object.assign(x, d); if (!item) db.partners.push(x); },
+        onDelete: item ? () => { if (!confirmDel('ο συνεργάτης')) return false; db.partners = db.partners.filter(y => y !== item); } : null });
+      break;
+    }
+    case 'newSub': newSubMenu(p); break;
+    case 'newSubKind': {
+      closeSheet();
+      if (!ds.k) { subForm(p, null); break; }
+      const x = fixSub({ id: uid(), title: ds.k, state: 'Ζητήθηκε', created: today() });
+      p.subs.push(x); save(); go({ view: 'sub', id: p.id, sid: x.id }); break;
+    }
+    case 'openSub': go({ view: 'sub', id: p.id, sid: ds.id }); break;
+    case 'editSub': subForm(p, sub); break;
+    case 'subState': sub.state = ds.k; touch(p); break;
+    case 'subPrice': form({ title: 'Τιμή προς πελάτη', fields: [{ k: 'price', label: 'Ποσό €', type: 'money' }], value: sub, onSave: d => { sub.price = d.price; } });
+      setTimeout(() => $('#frm [name=price]')?.focus(), 200); break;
+    case 'addReq': { const i = $('#newReq'); if (!i.value.trim()) return; sub.reqs.push({ id: uid(), text: i.value.trim() }); touch(p); setTimeout(() => $('#newReq')?.focus(), 50); break; }
+    case 'editReq': {
+      const r = sub.reqs.find(x => x.id === ds.id);
+      form({ title: 'Ζητούμενο', fields: [{ k: 'text', label: 'Τι ζήτησε', type: 'textarea' }], value: r, onSave: d => { r.text = d.text; },
+        onDelete: () => { sub.reqs = sub.reqs.filter(x => x !== r); } });
+      break;
+    }
+    case 'subAddImg': (async () => {
+      const files = await pickFiles({ accept: 'image/*', multiple: ds.cam !== '1', capture: ds.cam === '1' });
+      for (const f of files) { const id = uid(); await putPhoto(id, await shrinkImage(f, 2200)); sub.images.push(id); }
+      if (files.length) touch(p);
+    })(); break;
+    case 'subImg': {
+      const id = ds.id;
+      viewPhoto(p, { id, date: '', cat: sub.title }, true);
+      break;
+    }
+    case 'askOffer': askOffer(p, sub); break;
+    case 'addOfferRow': offerForm(p, sub, null); break;
+    case 'editOfferRow': offerForm(p, sub, sub.offers.find(o => o.id === ds.id)); break;
+    case 'chooseOffer': { const o = sub.offers.find(y => y.id === ds.id); const on = !o.chosen; sub.offers.forEach(y => { y.chosen = false; }); o.chosen = on;
+      if (on && (sub.state === 'Ζητήθηκε' || sub.state === 'Σε προσφορές')) sub.state = 'Εγκρίθηκε'; touch(p); break; }
     case 'paidFin': { const i = find(p.finance.items); i.planned = false; i.date = today(); touch(p); toast(`${i.cat || 'Δόση'}: πληρώθηκε`); break; }
     case 'editOffer': form({ title: 'Προσφορά & ποσό', fields: F.offer, value: p.finance, onSave: d => { Object.assign(p.finance, d); } }); break;
     case 'addPhoto': addPhotos(p, ds.cam === '1'); break;
@@ -1194,7 +1442,7 @@ function act(a, ds = {}) {
     case 'editDecision': editList(p, 'decisions', [{ k: 'date', label: 'Ημερομηνία', type: 'date' }, { k: 'text', label: 'Απόφαση', type: 'textarea' }], find(p.decisions), 'Απόφαση'); break;
     case 'calAll': ui.calAll = ds.v === '1'; render(); break;
     case 'editSettings': form({ title: 'Γραφείο', fields: [{ k: 'studio', label: 'Όνομα γραφείου (στα PDF)' }, { k: 'contact', label: 'Τηλέφωνο / email / site (στα PDF)', type: 'textarea' },
-      { k: 'contactGroup', label: 'Ετικέτα επαφών με τους πελάτες', def: 'Πελάτες' }],
+      { k: 'contactGroup', label: 'Ετικέτα επαφών με τους πελάτες', def: 'Πελάτες' }, { k: 'partnerGroup', label: 'Ετικέτα επαφών με τους συνεργάτες', def: 'Συνεργάτες' }],
       value: db.settings, onSave: d => { Object.assign(db.settings, d); } }); break;
     case 'backup': backup(ds.photos === '1'); break;
     case 'restore': restore(); break;

@@ -92,7 +92,7 @@ main { padding: 12px 12px calc(var(--tabh, 0px) + 110px); max-width: 760px; marg
 .chk input { width: 26px; height: 26px; margin: 1px 0 0; accent-color: var(--green); flex: none; }
 .chk.done .grow { color: var(--mute); text-decoration: line-through; }
 .addline { display: flex; gap: 8px; margin: 8px 0; }
-.addline input { flex: 1; padding: 13px 14px; font-size: 1.05rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.addline input { flex: 1; min-width: 0; padding: 13px 14px; font-size: 1.05rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 
 /* plants table */
 .plant { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; }
