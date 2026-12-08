@@ -1,6 +1,18 @@
 package gr.greenphoria.erga;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.provider.ContactsContract;
+import android.util.Base64;
+import android.widget.LinearLayout;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Context;
@@ -43,7 +55,10 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> pickCallback;
     private Uri cameraUri;
     private byte[] pendingSave;
-    private String pendingShareText;
+    private String pendingShare;
+    private String contactsGroup;
+    private final ArrayList<Uri> outgoing = new ArrayList<>();
+    private static final int REQ_CONTACTS = 3;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -60,14 +75,35 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         s.setTextZoom(100);
 
-        // Android 15 draws apps edge to edge: keep the page clear of the bars.
-        web.setOnApplyWindowInsetsListener((View v, WindowInsets insets) -> {
+        // Android 15 draws apps edge to edge, under the status bar, the navigation bar
+        // and the keyboard. Two coloured spacers keep the page between them.
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#f6f4ee"));
+        View topBar = new View(this);
+        topBar.setBackgroundColor(Color.parseColor("#2f5d3a"));
+        View bottomBar = new View(this);
+        bottomBar.setBackgroundColor(Color.parseColor("#f6f4ee"));
+        root.addView(topBar, new LinearLayout.LayoutParams(-1, 0));
+        root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(bottomBar, new LinearLayout.LayoutParams(-1, 0));
+        root.setOnApplyWindowInsetsListener((View v, WindowInsets insets) -> {
+            int top, bottom, left, right;
             if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets i = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                v.setPadding(i.left, i.top, i.right, i.bottom);
+                android.graphics.Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                top = bars.top; left = bars.left; right = bars.right;
+                bottom = Math.max(bars.bottom, ime.bottom);
+            } else {
+                return insets; // Android 8-10: the system already keeps the window clear (adjustResize)
             }
-            return insets;
+            topBar.getLayoutParams().height = top;
+            bottomBar.getLayoutParams().height = bottom;
+            v.setPadding(left, 0, right, 0);
+            topBar.requestLayout();
+            bottomBar.requestLayout();
+            return WindowInsets.CONSUMED;
         });
 
         web.addJavascriptInterface(new Bridge(), "Android");
@@ -117,26 +153,56 @@ public class MainActivity extends Activity {
             }
         });
 
-        setContentView(web);
-        pendingShareText = sharedText(getIntent());
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        setContentView(root);
+        pendingShare = sharedJson(getIntent());
         web.loadUrl("file:///android_asset/index.html");
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        String t = sharedText(intent);
-        if (t != null) deliverShared(t);
+        String json = sharedJson(intent);
+        if (json != null) web.evaluateJavascript("window.onShared && window.onShared(" + json + ")", null);
     }
 
-    private String sharedText(Intent i) {
-        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return null;
-        CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        return t == null ? null : t.toString();
-    }
-
-    private void deliverShared(String text) {
-        web.evaluateJavascript("window.onSharedText && window.onSharedText(" + jsString(text) + ")", null);
+    /** Text and images another app shared to this one, as JSON {text, images:[data URLs]}. */
+    private String sharedJson(Intent i) {
+        if (i == null) return null;
+        String a = i.getAction();
+        if (!Intent.ACTION_SEND.equals(a) && !Intent.ACTION_SEND_MULTIPLE.equals(a)) return null;
+        try {
+            JSONObject o = new JSONObject();
+            CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            CharSequence subj = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+            String text = (subj != null ? subj + "\n" : "") + (t != null ? t : "");
+            o.put("text", text.trim());
+            JSONArray imgs = new JSONArray();
+            java.util.List<Uri> uris = new ArrayList<>();
+            if (Intent.ACTION_SEND.equals(a)) {
+                Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (u != null) uris.add(u);
+            } else {
+                ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (l != null) uris.addAll(l);
+            }
+            for (Uri u : uris) {
+                String mime = getContentResolver().getType(u);
+                if (mime == null || !mime.startsWith("image/")) continue;
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    byte[] b = new byte[65536];
+                    int n;
+                    while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+                    imgs.put("data:" + mime + ";base64," + Base64.encodeToString(buf.toByteArray(), Base64.NO_WRAP));
+                } catch (Exception ignored) { }
+            }
+            o.put("images", imgs);
+            if (text.trim().isEmpty() && imgs.length() == 0) return null;
+            return o.toString();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static String jsString(String s) {
@@ -200,6 +266,85 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        if (req != REQ_CONTACTS) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            new Thread(() -> deliverContacts(contactsGroup)).start();
+        } else {
+            web.evaluateJavascript("window.onContacts && window.onContacts({denied:true})", null);
+        }
+    }
+
+    private void deliverContacts(String group) {
+        JSONObject out = new JSONObject();
+        try {
+            ContentResolver cr = getContentResolver();
+            JSONArray groups = new JSONArray();
+            java.util.Set<String> seenGroups = new java.util.LinkedHashSet<>();
+            java.util.List<String> groupIds = new ArrayList<>();
+            try (Cursor c = cr.query(ContactsContract.Groups.CONTENT_URI,
+                    new String[]{ContactsContract.Groups._ID, ContactsContract.Groups.TITLE},
+                    ContactsContract.Groups.DELETED + "=0", null, null)) {
+                while (c != null && c.moveToNext()) {
+                    String title = c.getString(1);
+                    if (title == null) continue;
+                    if (seenGroups.add(title)) groups.put(title);
+                    if (title.trim().equalsIgnoreCase(group.trim())) groupIds.add(c.getString(0));
+                }
+            }
+            out.put("groups", groups);
+            java.util.Map<String, JSONObject> people = new java.util.LinkedHashMap<>();
+            if (!groupIds.isEmpty()) {
+                java.util.List<String> contactIds = new ArrayList<>();
+                try (Cursor c = cr.query(ContactsContract.Data.CONTENT_URI,
+                        new String[]{ContactsContract.Data.CONTACT_ID},
+                        ContactsContract.Data.MIMETYPE + "=? AND "
+                                + ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID
+                                + " IN (" + String.join(",", groupIds) + ")",
+                        new String[]{ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE}, null)) {
+                    while (c != null && c.moveToNext()) {
+                        String id = c.getString(0);
+                        if (!contactIds.contains(id)) contactIds.add(id);
+                    }
+                }
+                if (!contactIds.isEmpty()) {
+                    try (Cursor c = cr.query(ContactsContract.Data.CONTENT_URI,
+                            new String[]{ContactsContract.Data.CONTACT_ID, ContactsContract.Data.DISPLAY_NAME,
+                                    ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1},
+                            ContactsContract.Data.CONTACT_ID + " IN (" + String.join(",", contactIds) + ")",
+                            null, ContactsContract.Data.DISPLAY_NAME)) {
+                        while (c != null && c.moveToNext()) {
+                            String id = c.getString(0);
+                            JSONObject p = people.get(id);
+                            if (p == null) {
+                                p = new JSONObject();
+                                p.put("id", id);
+                                p.put("name", c.getString(1) == null ? "" : c.getString(1));
+                                p.put("phones", new JSONArray());
+                                p.put("emails", new JSONArray());
+                                people.put(id, p);
+                            }
+                            String mime = c.getString(2), v = c.getString(3);
+                            if (v == null || v.trim().isEmpty()) continue;
+                            if (ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE.equals(mime)) p.getJSONArray("phones").put(v);
+                            else if (ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE.equals(mime)) p.getJSONArray("emails").put(v);
+                            else if (ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE.equals(mime)) p.put("address", v);
+                            else if (ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE.equals(mime)) p.put("company", v);
+                            else if (ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE.equals(mime)) p.put("note", v);
+                        }
+                    }
+                }
+            }
+            out.put("found", !groupIds.isEmpty());
+            out.put("contacts", new JSONArray(people.values()));
+        } catch (Exception e) {
+            try { out.put("error", String.valueOf(e.getMessage())); } catch (Exception ignored) { }
+        }
+        String js = "window.onContacts && window.onContacts(" + out + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+
+    @Override
     public void onBackPressed() {
         web.evaluateJavascript("window.goBack ? window.goBack() : false", v -> {
             if (!"true".equals(v)) MainActivity.super.onBackPressed();
@@ -209,10 +354,66 @@ public class MainActivity extends Activity {
     /** Methods the page calls as Android.method(...). They run off the UI thread. */
     private class Bridge {
         @JavascriptInterface
-        public String takeSharedText() {
-            String t = pendingShareText;
-            pendingShareText = null;
+        public String takeShared() {
+            String t = pendingShare;
+            pendingShare = null;
             return t;
+        }
+
+        /** Reads the contacts in the phone's contact group (label) with this name. Answers via window.onContacts. */
+        @JavascriptInterface
+        public void loadContacts(String group) {
+            contactsGroup = group;
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CONTACTS));
+                return;
+            }
+            new Thread(() -> deliverContacts(group)).start();
+        }
+
+        /** Outgoing share with pictures: start, add each picture, then send. */
+        @JavascriptInterface
+        public void shareStart() {
+            outgoing.clear();
+        }
+
+        @JavascriptInterface
+        public void shareAdd(String name, String mime, String base64OrText, boolean isText) {
+            try {
+                File dir = new File(getCacheDir(), "share");
+                dir.mkdirs();
+                File f = new File(dir, ShareProvider.safeName(name));
+                byte[] bytes = isText ? base64OrText.getBytes(StandardCharsets.UTF_8)
+                        : Base64.decode(base64OrText, Base64.DEFAULT);
+                try (FileOutputStream out = new FileOutputStream(f)) {
+                    out.write(bytes);
+                }
+                outgoing.add(ShareProvider.uriFor(f.getName()));
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void shareSend(String subject, String text) {
+            runOnUiThread(() -> {
+                Intent i;
+                if (outgoing.isEmpty()) {
+                    i = new Intent(Intent.ACTION_SEND).setType("text/plain");
+                } else {
+                    i = new Intent(outgoing.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
+                    boolean allImages = true;
+                    for (Uri u : outgoing) if (!u.getLastPathSegment().endsWith(".jpg")) allImages = false;
+                    i.setType(allImages ? "image/jpeg" : "*/*");
+                    if (outgoing.size() == 1) i.putExtra(Intent.EXTRA_STREAM, outgoing.get(0));
+                    else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(outgoing));
+                    ClipData clip = ClipData.newRawUri("files", outgoing.get(0));
+                    for (int k = 1; k < outgoing.size(); k++) clip.addItem(new ClipData.Item(outgoing.get(k)));
+                    i.setClipData(clip);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                }
+                i.putExtra(Intent.EXTRA_SUBJECT, subject);
+                if (text != null && !text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+                startActivity(Intent.createChooser(i, "Αποστολή σε…"));
+            });
         }
 
         @JavascriptInterface
