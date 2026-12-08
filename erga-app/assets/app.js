@@ -1,0 +1,1000 @@
+'use strict';
+/* Έργα Κήπου: ημερολόγιο έργων για το κινητό. Όλα μένουν στη συσκευή:
+   τα κείμενα στο localStorage, οι φωτογραφίες στο IndexedDB. */
+
+const NATIVE = window.Android || null;
+const KEY = 'erga.v1';
+
+const STAGES = [
+  ['Παραλαβή υλικού', 'ΑΥΤΟΜΑΤΑ'], ['Αποτύπωση DXF', 'ΕΛΕΓΧΟΣ'], ['Ιδέες / προσχέδιο', 'ΕΛΕΓΧΟΣ'],
+  ['Master plan', 'ΕΛΕΓΧΟΣ'], ['Φυτευτικό / ταμπέλες / κατάλογος', 'ΕΛΕΓΧΟΣ'], ['Άρδευση', 'ΕΛΕΓΧΟΣ'],
+  ['Φωτισμός', 'ΕΛΕΓΧΟΣ'], ['Αρχιτεκτονικά', 'ΕΛΕΓΧΟΣ'], ['Χάραξη', 'ΕΛΕΓΧΟΣ'], ['Rhino 3D', 'ΕΛΕΓΧΟΣ'],
+  ['Παρουσίαση', 'ΕΛΕΓΧΟΣ'], ['Οδηγίες φροντίδας', 'ΕΛΕΓΧΟΣ'], ['Προϋπολογισμός / προσφορά', 'ΕΛΕΓΧΟΣ'],
+];
+const STATES = ['⬜', '🟡', '🟢', '⏭'];
+const STATE_NAMES = { '⬜': 'δεν ξεκίνησε', '🟡': 'σε εξέλιξη', '🟢': 'ολοκληρώθηκε', '⏭': 'δεν χρειάζεται' };
+const MODES = ['ΑΥΤΟΜΑΤΑ', 'ΕΛΕΓΧΟΣ', 'ΧΕΙΡΟΚΙΝΗΤΑ'];
+const DIARY_TYPES = ['Ραντεβού', 'Επίσκεψη στο έργο', 'Τηλεφώνημα', 'Σημείωση'];
+const CHANNELS = ['Viber', 'Email', 'Τηλέφωνο', 'SMS', 'WhatsApp', 'Συνάντηση', 'Άλλο'];
+const DIRS = ['Από πελάτη', 'Προς πελάτη'];
+const FIN_TYPES = ['Είσπραξη', 'Έξοδο'];
+const FIN_CATS = ['Φυτά', 'Υλικά', 'Εργατικά', 'Μεταφορικά', 'Υπεργολάβος', 'Μελέτη', 'Άλλο'];
+const OFFER_STATES = ['Δεν στάλθηκε', 'Στάλθηκε', 'Εγκρίθηκε', 'Απορρίφθηκε'];
+const PHOTO_CATS = ['Πεδίο', 'Σχέδιο', 'Πριν', 'Κατά τη διάρκεια', 'Μετά', 'Φυτό', 'Έγγραφο'];
+const PLANT_CATS = ['Δέντρο', 'Θάμνος', 'Πόα / πολυετές', 'Αναρριχώμενο', 'Χλοοτάπητας', 'Εδαφοκάλυψη', 'Άλλο'];
+const SEED_LIBRARY = [
+  ['Citrus limon', 'Λεμονιά', 'Δέντρο'], ['Ficus microcarpa', 'Φίκος', 'Δέντρο'],
+  ['Erigeron karvinskianus', 'Εριγέρο', 'Πόα / πολυετές'], ['Pittosporum tobira', 'Πιττόσπορο', 'Θάμνος'],
+  ['Lavandula angustifolia', 'Λεβάντα', 'Θάμνος'], ['Pistacia lentiscus', 'Σχίνος', 'Θάμνος'],
+  ['Nandina domestica', 'Ναντίνα', 'Θάμνος'], ['Salvia microphylla', 'Σάλβια μικρόφυλλη', 'Θάμνος'],
+  ['Myrtus communis', 'Μυρτιά', 'Θάμνος'], ["Photinia × fraseri 'Red Robin'", 'Φωτίνια', 'Θάμνος'],
+  ['Hebe (Veronica) sp.', 'Βερόνικη', 'Θάμνος'],
+];
+
+/* ---------- helpers ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const isoDay = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => isoDay(new Date());
+const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const num = v => { const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
+const money = v => new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(num(v));
+const DAYS = ['Κυριακή', 'Δευτέρα', 'Τρίτη', 'Τετάρτη', 'Πέμπτη', 'Παρασκευή', 'Σάββατο'];
+function fmtDate(s, withDay) {
+  if (!s) return '';
+  const [y, m, d] = s.split('-');
+  if (!d) return s;
+  const out = `${d}/${m}/${y}`;
+  return withDay ? `${DAYS[new Date(+y, +m - 1, +d).getDay()]} ${out}` : out;
+}
+const byDateDesc = (a, b) => ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || ''));
+const byDateAsc = (a, b) => -byDateDesc(a, b);
+function toast(m) { if (NATIVE) NATIVE.toast(m); else console.log(m); }
+function slug(s) {
+  const map = { α:'a',β:'v',γ:'g',δ:'d',ε:'e',ζ:'z',η:'i',θ:'th',ι:'i',κ:'k',λ:'l',μ:'m',ν:'n',ξ:'x',ο:'o',π:'p',ρ:'r',σ:'s',ς:'s',τ:'t',υ:'y',φ:'f',χ:'ch',ψ:'ps',ω:'o' };
+  return String(s || 'ergo').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[α-ω]/g, c => map[c] || c).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').toUpperCase() || 'ERGO';
+}
+
+/* ---------- data ---------- */
+let db = load();
+function load() {
+  let d;
+  try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) { d = null; }
+  if (!d) d = { projects: [], library: SEED_LIBRARY.map(([latin, greek, cat]) => ({ id: uid(), latin, greek, cat })), settings: { studio: 'greeNPhoria' } };
+  d.projects ||= []; d.library ||= []; d.settings ||= {};
+  d.projects.forEach(fixProject);
+  return d;
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch (e) { alert('Δεν χωράνε άλλα δεδομένα στη μνήμη της εφαρμογής. Κάνε εξαγωγή αντιγράφου και σβήσε παλιά έργα.'); }
+}
+function newProject(v = {}) {
+  return fixProject({ id: uid(), created: today(), name: '', code: '', ...v });
+}
+function fixProject(p) {
+  p.client ||= {}; p.brief ||= {}; p.site ||= {}; p.finance ||= { items: [] }; p.finance.items ||= [];
+  p.stages ||= STAGES.map(([, mode]) => ({ state: '⬜', mode, files: '', note: '' }));
+  while (p.stages.length < STAGES.length) p.stages.push({ state: '⬜', mode: STAGES[p.stages.length][1], files: '', note: '' });
+  for (const k of ['diary', 'comms', 'plants', 'photos', 'todos', 'decisions']) p[k] ||= [];
+  return p;
+}
+const proj = id => db.projects.find(p => p.id === id);
+function currentStage(p) { const i = p.stages.findIndex(s => s.state === '⬜' || s.state === '🟡'); return i < 0 ? null : i; }
+function stageProgress(p) { const n = p.stages.filter(s => s.state === '🟢' || s.state === '⏭').length; return n / p.stages.length; }
+function finance(p) {
+  const f = p.finance;
+  const inc = f.items.filter(i => i.type === 'Είσπραξη').reduce((s, i) => s + num(i.amount), 0);
+  const exp = f.items.filter(i => i.type === 'Έξοδο').reduce((s, i) => s + num(i.amount), 0);
+  const agreed = num(f.agreed);
+  return { agreed, inc, exp, due: agreed - inc, profit: (agreed || inc) - exp };
+}
+function plantsTotal(p) { return p.plants.reduce((s, x) => s + num(x.qty) * num(x.price), 0); }
+function nextAppointment(p) {
+  const t = today();
+  return p.diary.filter(d => d.type !== 'Σημείωση' && (d.date || '') >= t && !d.done).sort(byDateAsc)[0];
+}
+
+/* ---------- photos (IndexedDB) ---------- */
+const idb = new Promise((res, rej) => {
+  const r = indexedDB.open('erga', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('photos');
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+async function photoStore(mode) { return (await idb).transaction('photos', mode).objectStore('photos'); }
+const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function putPhoto(id, data) { return req((await photoStore('readwrite')).put(data, id)); }
+async function getPhoto(id) { return req((await photoStore('readonly')).get(id)); }
+async function delPhoto(id) { return req((await photoStore('readwrite')).delete(id)); }
+const thumbs = new Map();
+async function fillPhotos(root = document) {
+  for (const img of root.querySelectorAll('img[data-photo]')) {
+    const id = img.dataset.photo;
+    if (!thumbs.has(id)) thumbs.set(id, await getPhoto(id) || '');
+    img.src = thumbs.get(id);
+  }
+}
+function readFileAsDataURL(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+}
+async function shrinkImage(file, max = 1800) {
+  const url = await readFileAsDataURL(file);
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+
+/* ---------- file picking ---------- */
+function pickFiles({ accept = '*/*', multiple = false, capture = false } = {}) {
+  return new Promise(res => {
+    const old = $('#filePick');
+    const inp = old.cloneNode(); old.replaceWith(inp);
+    inp.accept = accept; inp.multiple = multiple;
+    if (capture) inp.setAttribute('capture', 'environment'); else inp.removeAttribute('capture');
+    inp.onchange = () => res([...inp.files]);
+    inp.click();
+  });
+}
+async function readText(file) {
+  const buf = await file.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^﻿/, ''); }
+  catch (e) { return new TextDecoder('windows-1253').decode(buf); } // Greek Excel CSV
+}
+function saveFile(name, mime, text) {
+  if (NATIVE) return NATIVE.saveFile(name, mime, text);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click();
+}
+
+/* ---------- navigation ---------- */
+let stack = [{ view: 'home', tab: 'projects' }];
+let ui = { q: '', libq: '', calAll: false, openMsg: new Set() };
+const cur = () => stack[stack.length - 1];
+function go(v) { stack.push(v); render(true); }
+function replace(v) { stack[stack.length - 1] = v; render(true); }
+window.goBack = function () {
+  if ($('.viewer')) { $('.viewer').remove(); return true; }
+  if (!$('#sheet').hidden) { closeSheet(); return true; }
+  if (stack.length > 1) { stack.pop(); render(true); return true; }
+  if (cur().tab !== 'projects') { replace({ view: 'home', tab: 'projects' }); return true; }
+  return false;
+};
+
+/* ---------- rendering ---------- */
+function render(scrollTop) {
+  const v = cur();
+  const html = v.view === 'project' ? projectView(v) : homeView(v);
+  $('#app').innerHTML = html;
+  if (scrollTop) window.scrollTo(0, 0);
+  fillPhotos($('#app'));
+  const chip = $('.chip.on'); if (chip) chip.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+
+function homeView(v) {
+  const tabs = [['projects', '🌿', 'Έργα'], ['calendar', '📅', 'Ημερολόγιο'], ['library', '🌱', 'Φυτολόγιο'], ['settings', '⚙️', 'Δεδομένα']];
+  const body = { projects: projectsTab, calendar: calendarTab, library: libraryTab, settings: settingsTab }[v.tab]();
+  const title = { projects: 'Έργα Κήπου', calendar: 'Ημερολόγιο', library: 'Φυτολόγιο', settings: 'Δεδομένα & ρυθμίσεις' }[v.tab];
+  return `<header class="top"><h1>${title}<small>${esc(db.settings.studio || '')}</small></h1></header>
+  <main>${body}</main>
+  ${v.tab === 'projects' ? '<button class="fab" data-a="newProject">＋</button>' : ''}
+  ${v.tab === 'library' ? '<button class="fab" data-a="editLib">＋</button>' : ''}
+  <nav class="tabs">${tabs.map(([k, i, l]) => `<button class="${v.tab === k ? 'on' : ''}" data-a="tab" data-k="${k}"><b>${i}</b>${l}</button>`).join('')}</nav>`;
+}
+
+function projectsTab() {
+  const q = ui.q.toLowerCase();
+  const list = db.projects.filter(p => !q || [p.name, p.code, p.client.name, p.location].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0) || (b.updated || '').localeCompare(a.updated || ''));
+  const items = list.map(p => {
+    const si = currentStage(p), na = nextAppointment(p), f = finance(p);
+    const open = p.todos.filter(t => !t.done).length;
+    return `<div class="item" data-a="open" data-id="${p.id}">
+      <div class="row"><div class="grow"><div class="t">${esc(p.name || 'Χωρίς όνομα')}</div>
+        <div class="mute">${esc([p.code, p.client.name, p.location].filter(Boolean).join(' · '))}</div></div>
+        ${p.archived ? '<span class="badge grey">αρχείο</span>' : si === null ? '<span class="badge">🟢 τέλος</span>' : `<span class="badge">${si}. ${esc(STAGES[si][0])}</span>`}</div>
+      <div class="progress"><i style="width:${Math.round(stageProgress(p) * 100)}%"></i></div>
+      <div class="mute small">${[na ? `📅 ${fmtDate(na.date)} ${esc(na.time || '')} ${esc(na.title || na.type)}` : '',
+        open ? `☐ ${open} εκκρεμ.` : '', f.agreed ? `💶 υπόλοιπο ${money(f.due)}` : ''].filter(Boolean).join(' &nbsp; ')}</div>
+    </div>`;
+  }).join('');
+  return `<input class="search" placeholder="Αναζήτηση έργου, πελάτη, περιοχής…" value="${esc(ui.q)}" data-in="q">
+    ${items || `<div class="empty">Δεν υπάρχουν έργα ακόμη.<br><br><button class="btn" data-a="newProject">＋ Νέο έργο</button><br><br>
+    <button class="btn alt sm" data-a="importMd">Εισαγωγή ΕΡΓΟ.md από το NAS</button></div>`}`;
+}
+
+function allAppointments() {
+  const out = [];
+  for (const p of db.projects) for (const d of p.diary) out.push({ ...d, p });
+  return out;
+}
+function calendarTab() {
+  const t = today();
+  let list = allAppointments().filter(d => ui.calAll || ((d.date || '') >= t && d.type !== 'Σημείωση'));
+  list.sort(ui.calAll ? byDateDesc : byDateAsc);
+  let last = '', html = '';
+  for (const d of list) {
+    if (d.date !== last) { html += `<div class="group">${d.date === t ? 'Σήμερα · ' : ''}${fmtDate(d.date, true)}</div>`; last = d.date; }
+    html += diaryItem(d, d.p, true);
+  }
+  return `<div class="btns"><button class="btn sm ${ui.calAll ? 'alt' : ''}" data-a="calAll" data-v="0">Επερχόμενα</button>
+    <button class="btn sm ${ui.calAll ? '' : 'alt'}" data-a="calAll" data-v="1">Όλες οι εγγραφές</button></div>
+    ${html || '<div class="empty">Δεν υπάρχουν προγραμματισμένα ραντεβού.<br>Πρόσθεσέ τα από το «Ημερολόγιο» κάθε έργου.</div>'}`;
+}
+
+function libraryTab() {
+  const q = ui.libq.toLowerCase();
+  const list = db.library.filter(x => !q || [x.latin, x.greek, x.cat, x.code].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (a.latin || '').localeCompare(b.latin || ''));
+  return `<input class="search" placeholder="Αναζήτηση φυτού…" value="${esc(ui.libq)}" data-in="libq">
+    <div class="btns"><button class="btn alt sm" data-a="importCsv" data-to="lib">⬆ Εισαγωγή CSV</button>
+    <button class="btn alt sm" data-a="exportCsv" data-to="lib">⬇ Εξαγωγή CSV</button></div>
+    <div class="mute small" style="margin:0 2px 8px">${db.library.length} φυτά. Το CSV μπορεί να έρθει από το NAS (π.χ. τη βάση φυτών) και διαβάζει στήλες όπως: Κωδικός, Λατινικό, Κοινό όνομα, Κατηγορία, Ύψος, Πλάτος, Γλάστρα/Μέγεθος, Νερό, Έκθεση, Τιμή.</div>
+    ${list.map(x => `<div class="item" data-a="editLib" data-id="${x.id}">
+      <div class="t lat">${esc(x.latin)}</div>
+      <div class="mute">${esc([x.greek, x.cat, x.size && 'μέγεθος ' + x.size, x.height && 'ύψος ' + x.height, x.price && money(x.price)].filter(Boolean).join(' · '))}</div></div>`).join('')
+    || '<div class="empty">Κανένα φυτό.</div>'}`;
+}
+
+function settingsTab() {
+  const n = db.projects.length, used = Math.round((localStorage.getItem(KEY) || '').length / 1024);
+  return `<div class="card"><h3>Γραφείο</h3>
+    <div class="kv"><dt>Όνομα στα PDF</dt><dd>${esc(db.settings.studio || '—')}</dd>
+    <dt>Στοιχεία επικοινωνίας</dt><dd>${esc(db.settings.contact || '—')}</dd></div>
+    <div class="btns"><button class="btn alt sm" data-a="editSettings">Αλλαγή</button></div></div>
+  <div class="card"><h3>Αντίγραφο ασφαλείας</h3>
+    <div class="mute">Τα δεδομένα ζουν μόνο σε αυτό το κινητό. Κάνε συχνά εξαγωγή και βάλε το αρχείο στο NAS.</div>
+    <div class="btns"><button class="btn sm" data-a="backup" data-photos="1">⬇ Πλήρες (με φωτογραφίες)</button>
+    <button class="btn alt sm" data-a="backup">⬇ Χωρίς φωτογραφίες</button>
+    <button class="btn alt sm" data-a="restore">⬆ Επαναφορά</button></div>
+    <div class="mute small">${n} έργα · ${used} KB κείμενα</div></div>
+  <div class="card"><h3>Εισαγωγή από NAS / Claude</h3>
+    <div class="mute">Άνοιξε ένα <b>ΕΡΓΟ.md</b> (από το NAS ή από τον Claude): αν ο κωδικός υπάρχει, το έργο ενημερώνεται· αλλιώς φτιάχνεται νέο.</div>
+    <div class="btns"><button class="btn alt sm" data-a="importMd">⬆ Εισαγωγή ΕΡΓΟ.md</button></div></div>
+  <div class="card"><h3>Πώς δουλεύει με τον Claude</h3><div class="mute">
+    1. Στο έργο, ⋮ → «Στείλε στο Claude». Γράφεις τι θέλεις (π.χ. «φτιάξε προσχέδιο») και επιλέγεις την εφαρμογή Claude.<br>
+    2. Μοιράσου μηνύματα από Viber/Gmail προς «Έργα Κήπου» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
+    3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
+  <div class="mute small" style="text-align:center">Έργα Κήπου 1.0</div>`;
+}
+
+/* ---------- project ---------- */
+const SECTIONS = [['info', 'Στοιχεία'], ['diary', 'Ημερολόγιο'], ['comms', 'Επικοινωνία'], ['stages', 'Στάδια'],
+  ['plants', 'Φυτά'], ['finance', 'Οικονομικά'], ['photos', 'Φωτογραφίες'], ['todos', 'Εκκρεμότητες']];
+
+function projectView(v) {
+  const p = proj(v.id);
+  if (!p) { stack.pop(); return homeView(cur()); }
+  const sec = v.sec || 'info';
+  const body = { info: infoSec, diary: diarySec, comms: commsSec, stages: stagesSec, plants: plantsSec, finance: financeSec, photos: photosSec, todos: todosSec }[sec](p);
+  const fab = { diary: 'addDiary', comms: 'addComm', plants: 'addPlant', finance: 'addFin', photos: 'addPhoto' }[sec];
+  return `<header class="top"><button class="ib" data-a="back">←</button>
+    <h1>${esc(p.name || 'Χωρίς όνομα')}<small>${esc([p.code, p.client.name].filter(Boolean).join(' · '))}</small></h1>
+    <button class="ib" data-a="claude" title="Claude">✦</button><button class="ib" data-a="projMenu">⋮</button></header>
+  <nav class="chips">${SECTIONS.map(([k, l]) => `<button class="chip ${k === sec ? 'on' : ''}" data-a="sec" data-k="${k}">${l}${badgeCount(p, k)}</button>`).join('')}</nav>
+  <main>${body}</main>${fab ? `<button class="fab" data-a="${fab}">＋</button>` : ''}`;
+}
+function badgeCount(p, k) {
+  const n = { comms: p.comms.length, plants: p.plants.length, photos: p.photos.length, todos: p.todos.filter(t => !t.done).length }[k];
+  return n ? ` <span class="mute small">${n}</span>` : '';
+}
+
+function telLink(phone) { return 'tel:' + phone.replace(/[^\d+]/g, ''); }
+function viberLink(phone) {
+  let n = phone.replace(/[^\d+]/g, '');
+  if (/^(69|2)\d{8}$/.test(n)) n = '+30' + n;
+  if (n.startsWith('00')) n = '+' + n.slice(2);
+  return 'viber://chat?number=' + encodeURIComponent(n);
+}
+function infoSec(p) {
+  const c = p.client, si = currentStage(p), na = nextAppointment(p), f = finance(p);
+  const plan = p.photos.find(x => x.cat === 'Σχέδιο');
+  const actions = [
+    c.phone && `<a class="act" href="${esc(telLink(c.phone))}">📞 Κλήση</a>`,
+    c.phone && `<a class="act" href="${esc(viberLink(c.phone))}">💬 Viber</a>`,
+    c.email && `<a class="act" href="mailto:${esc(c.email)}">✉️ Email</a>`,
+    (c.address || p.location) && `<a class="act" href="geo:0,0?q=${encodeURIComponent(c.address || p.location)}">📍 Χάρτης</a>`,
+  ].filter(Boolean).join('');
+  const kv = (rows) => `<dl class="kv">${rows.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') || '<dd class="mute">—</dd>'}</dl>`;
+  return `<div class="stats">
+      <div class="stat"><div class="n">${si === null ? '🟢' : si}</div><div class="l">${si === null ? 'Όλα τα στάδια έκλεισαν' : esc(STAGES[si][0])}</div></div>
+      <div class="stat"><div class="n">${na ? fmtDate(na.date).slice(0, 5) : '—'}</div><div class="l">${na ? esc(`${na.time || ''} ${na.title || na.type}`) : 'Κανένα ραντεβού'}</div></div>
+      <div class="stat"><div class="n ${f.due > 0 ? 'neg' : ''}">${f.agreed ? money(f.due) : '—'}</div><div class="l">Υπόλοιπο πελάτη</div></div>
+      <div class="stat"><div class="n">${p.todos.filter(t => !t.done).length}</div><div class="l">Ανοιχτές εκκρεμότητες</div></div></div>
+    <div class="card"><h3><span class="sp">👤 Πελάτης</span><button class="act" data-a="editInfo">✎</button></h3>
+      <div class="t">${esc(c.name || '—')}</div>
+      ${kv([['Τηλέφωνο', c.phone], ['Email', c.email], ['Διεύθυνση', c.address], ['Σημειώσεις', c.notes]])}
+      ${actions ? `<div class="btns">${actions}</div>` : ''}</div>
+    <div class="card"><h3><span class="sp">🌿 Έργο</span><button class="act" data-a="editInfo">✎</button></h3>
+      ${kv([['Κωδικός', p.code], ['Τοποθεσία', p.location], ['Έκταση (m²)', p.area], ['Ημ. έναρξης', fmtDate(p.start)], ['Φάκελος NAS', p.nas]])}</div>
+    <div class="card"><h3><span class="sp">🗺 Γενικό σχέδιο</span><button class="act" data-a="addPlan">${plan ? 'Αλλαγή' : '＋ Προσθήκη'}</button></h3>
+      ${plan ? `<div class="plan"><img data-photo="${plan.id}" data-a="viewPhoto" data-id="${plan.id}" alt=""></div><div class="mute small">${esc(plan.caption || '')}</div>`
+        : '<div class="mute">Φωτογραφία ή εικόνα του master plan (από τη συλλογή ή το NAS).</div>'}</div>
+    <div class="card"><h3><span class="sp">📝 Brief πελάτη</span><button class="act" data-a="editBrief">✎</button></h3>
+      ${kv([['Επιθυμίες', p.brief.wishes], ['Χρήσεις', p.brief.uses], ['Στυλ / αναφορές', p.brief.style], ['Συντήρηση', p.brief.care], ['Budget-στόχος', p.brief.budget]])}</div>
+    <div class="card"><h3><span class="sp">☀️ Δεδομένα τόπου</span><button class="act" data-a="editSite">✎</button></h3>
+      ${kv([['Προσανατολισμός', p.site.sun], ['Έδαφος', p.site.soil], ['Νερό', p.site.water], ['Ρεύμα', p.site.power], ['Υπάρχουσα βλάστηση', p.site.existing]])}</div>`;
+}
+
+function diaryItem(d, p, showProject) {
+  const icon = { 'Ραντεβού': '📅', 'Επίσκεψη στο έργο': '🚶', 'Τηλεφώνημα': '📞', 'Σημείωση': '📝' }[d.type] || '•';
+  return `<div class="item" data-a="editDiary" data-pid="${p.id}" data-id="${d.id}">
+    <div class="row"><div class="grow"><div class="t">${icon} ${esc(d.title || d.type)}</div>
+      <div class="mute">${showProject ? `<b>${esc(p.name)}</b> · ` : ''}${fmtDate(d.date)} ${esc(d.time || '')}${d.place ? ' · ' + esc(d.place) : ''}</div></div>
+      ${d.done ? '<span class="badge grey">έγινε</span>' : ''}
+      ${d.type !== 'Σημείωση' && d.time ? `<button class="act" data-a="toCal" data-pid="${p.id}" data-id="${d.id}" title="Στο ημερολόγιο του κινητού">＋📆</button>` : ''}</div>
+    ${d.text ? `<div class="clip short small" style="margin-top:4px">${esc(d.text)}</div>` : ''}</div>`;
+}
+function diarySec(p) {
+  const t = today();
+  const up = p.diary.filter(d => (d.date || '') >= t && d.type !== 'Σημείωση' && !d.done).sort(byDateAsc);
+  const rest = p.diary.filter(d => !up.includes(d)).sort(byDateDesc);
+  return `<div class="btns"><button class="btn sm" data-a="addDiary" data-type="Ραντεβού">＋ Ραντεβού</button>
+    <button class="btn alt sm" data-a="addDiary" data-type="Σημείωση">＋ Σημείωση</button>
+    <button class="btn alt sm" data-a="addDiary" data-type="Επίσκεψη στο έργο">＋ Επίσκεψη</button></div>
+    ${up.length ? `<div class="group">Επερχόμενα</div>${up.map(d => diaryItem(d, p)).join('')}` : ''}
+    ${rest.length ? `<div class="group">Ιστορικό</div>${rest.map(d => diaryItem(d, p)).join('')}` : ''}
+    ${p.diary.length ? '' : '<div class="empty">Το ημερολόγιο του έργου είναι άδειο.</div>'}`;
+}
+
+function commsSec(p) {
+  const list = [...p.comms].sort(byDateDesc);
+  return `<div class="card" style="background:var(--leaf);border-color:#cfe0b8"><div class="small">
+    Επικόλλησε εδώ μηνύματα και email του πελάτη, ή μοιράσου τα από Viber/Gmail → «Έργα Κήπου».
+    Με το ✦ στέλνεις όλη την επικοινωνία και τα στοιχεία στον Claude για να φτιάξει σχέδια και κείμενα.</div>
+    <div class="btns" style="margin-bottom:0"><button class="btn sm" data-a="addComm">＋ Μήνυμα</button><button class="btn alt sm" data-a="claude">✦ Στείλε στο Claude</button></div></div>
+    ${list.map(m => `<div class="item" data-a="editComm" data-id="${m.id}">
+      <div class="row"><div class="grow"><span class="badge ${m.dir === 'Προς πελάτη' ? 'grey' : ''}">${esc(m.channel)} · ${m.dir === 'Προς πελάτη' ? '→ πελάτη' : '← πελάτη'}</span>
+      <span class="mute small"> ${fmtDate(m.date)} ${esc(m.time || '')}</span></div>
+      <button class="act" data-a="toggleMsg" data-id="${m.id}">${ui.openMsg.has(m.id) ? '▴' : '▾'}</button></div>
+      ${m.subject ? `<div class="t" style="margin-top:4px">${esc(m.subject)}</div>` : ''}
+      <div class="clip ${ui.openMsg.has(m.id) ? '' : 'short'}" style="margin-top:4px">${esc(m.text)}</div></div>`).join('')
+    || '<div class="empty">Καμία καταγεγραμμένη επικοινωνία.</div>'}`;
+}
+
+function stagesSec(p) {
+  const si = currentStage(p);
+  return `<div class="mute small" style="margin:0 2px 8px">Πάτα το εικονίδιο για να αλλάξεις κατάσταση: ⬜ → 🟡 → 🟢 → ⏭. Πάτα τη γραμμή για τρόπο, αρχεία και σημειώσεις.</div>
+  ${p.stages.map((s, i) => `<div class="stage ${i === si ? 'cur' : ''}" data-a="editStage" data-i="${i}">
+    <button class="st" data-a="cycleStage" data-i="${i}">${s.state}</button>
+    <div class="grow"><div class="t">${i}. ${esc(STAGES[i][0])}</div>
+    <div class="mute small">${esc(s.mode)}${s.files ? ' · 📎 ' + esc(s.files) : ''}${s.note ? ' · ' + esc(s.note) : ''}</div></div></div>`).join('')}`;
+}
+
+function plantsSec(p) {
+  const list = [...p.plants].sort((a, b) => (a.code || '~').localeCompare(b.code || '~', 'el', { numeric: true }) || (a.latin || '').localeCompare(b.latin || ''));
+  const qty = p.plants.reduce((s, x) => s + num(x.qty), 0), cost = plantsTotal(p);
+  return `<div class="stats"><div class="stat"><div class="n">${qty}</div><div class="l">Φυτά (${p.plants.length} είδη)</div></div>
+    <div class="stat"><div class="n">${cost ? money(cost) : '—'}</div><div class="l">Κόστος φυτών</div></div></div>
+    <div class="btns"><button class="btn sm" data-a="addPlant">＋ Φυτό</button><button class="btn alt sm" data-a="fromLib">🌱 Από φυτολόγιο</button>
+    <button class="btn alt sm" data-a="importCsv" data-to="proj">⬆ CSV</button><button class="btn alt sm" data-a="exportCsv" data-to="proj">⬇ CSV</button></div>
+    ${list.map(x => `<div class="item plant" data-a="editPlant" data-id="${x.id}">
+      <div class="code">${esc(x.code || '·')}</div>
+      <div><div class="lat">${esc(x.latin || '')}</div><div class="mute small">${esc([x.greek, x.size, x.height && 'Υ ' + x.height, x.width && 'Π ' + x.width].filter(Boolean).join(' · '))}</div></div>
+      <div class="q">${esc(x.qty || '')}<div class="mute small">${x.price ? money(num(x.price) * num(x.qty || 1)) : ''}</div></div></div>`).join('')
+    || '<div class="empty">Δεν υπάρχουν φυτά. Πρόσθεσε από το φυτολόγιο ή φέρε CSV από το NAS.</div>'}`;
+}
+
+function financeSec(p) {
+  const f = finance(p), fin = p.finance;
+  const list = [...fin.items].sort(byDateDesc);
+  const pc = plantsTotal(p);
+  return `<div class="stats">
+    <div class="stat"><div class="n">${f.agreed ? money(f.agreed) : '—'}</div><div class="l">Συμφωνημένο ποσό</div></div>
+    <div class="stat"><div class="n pos">${money(f.inc)}</div><div class="l">Εισπράχθηκαν</div></div>
+    <div class="stat"><div class="n ${f.due > 0 ? 'neg' : ''}">${money(f.due)}</div><div class="l">Υπόλοιπο πελάτη</div></div>
+    <div class="stat"><div class="n">${money(f.exp)}</div><div class="l">Έξοδα</div></div></div>
+  <div class="card"><h3><span class="sp">📄 Προσφορά</span><button class="act" data-a="editOffer">✎</button></h3>
+    <dl class="kv"><dt>Κατάσταση</dt><dd>${esc(fin.offerState || 'Δεν στάλθηκε')}${fin.offerDate ? ' · ' + fmtDate(fin.offerDate) : ''}</dd>
+    <dt>Ποσό προσφοράς</dt><dd>${fin.offer ? money(fin.offer) : '—'}</dd>
+    <dt>Αποτέλεσμα</dt><dd>${money(f.profit)} <span class="mute small">(ποσό − έξοδα)</span></dd>
+    ${pc ? `<dt>Φυτά (από λίστα)</dt><dd>${money(pc)}</dd>` : ''}
+    ${fin.notes ? `<dt>Σημειώσεις</dt><dd>${esc(fin.notes)}</dd>` : ''}</dl></div>
+  <div class="btns"><button class="btn sm" data-a="addFin" data-type="Είσπραξη">＋ Είσπραξη</button><button class="btn alt sm" data-a="addFin" data-type="Έξοδο">＋ Έξοδο</button></div>
+  ${list.map(i => `<div class="item" data-a="editFin" data-id="${i.id}"><div class="row"><div class="grow">
+    <div class="t">${esc(i.desc || i.cat || i.type)}</div><div class="mute small">${fmtDate(i.date)} · ${esc(i.type)}${i.cat ? ' · ' + esc(i.cat) : ''}${i.method ? ' · ' + esc(i.method) : ''}</div></div>
+    <div class="t" style="color:${i.type === 'Είσπραξη' ? 'var(--ok)' : 'var(--warn)'}">${i.type === 'Είσπραξη' ? '+' : '−'}${money(i.amount)}</div></div></div>`).join('')
+  || '<div class="empty">Καμία κίνηση.</div>'}`;
+}
+
+function photosSec(p) {
+  const cats = PHOTO_CATS.filter(c => p.photos.some(x => x.cat === c));
+  return `<div class="btns"><button class="btn sm" data-a="addPhoto" data-cam="1">📷 Κάμερα</button><button class="btn alt sm" data-a="addPhoto">🖼 Από συλλογή / NAS</button></div>
+  ${cats.map(c => `<div class="group">${esc(c)}</div><div class="grid">${p.photos.filter(x => x.cat === c).sort(byDateDesc).map(x =>
+    `<button class="ph" data-a="viewPhoto" data-id="${x.id}"><img data-photo="${x.id}" alt=""><span>${fmtDate(x.date).slice(0, 5)}</span></button>`).join('')}</div>`).join('')
+  || '<div class="empty">Καμία φωτογραφία.</div>'}`;
+}
+
+function todosSec(p) {
+  const open = p.todos.filter(t => !t.done), done = p.todos.filter(t => t.done);
+  const row = t => `<div class="chk ${t.done ? 'done' : ''}"><input type="checkbox" data-a="toggleTodo" data-id="${t.id}" ${t.done ? 'checked' : ''}>
+    <div class="grow" data-a="editTodo" data-id="${t.id}">${esc(t.text)}${t.due ? `<div class="mute small">έως ${fmtDate(t.due)}</div>` : ''}</div></div>`;
+  return `<div class="card"><h3>☐ Εκκρεμότητες</h3>
+    <div class="addline"><input id="newTodo" placeholder="Νέα εκκρεμότητα…" enterkeyhint="done"><button class="btn sm" data-a="addTodo">＋</button></div>
+    ${open.map(row).join('') || '<div class="mute">Καμία ανοιχτή.</div>'}
+    ${done.length ? `<div class="group">Ολοκληρωμένες</div>${done.map(row).join('')}` : ''}</div>
+  <div class="card"><h3>✔ Αποφάσεις</h3>
+    <div class="addline"><input id="newDecision" placeholder="Τι αποφασίστηκε…" enterkeyhint="done"><button class="btn sm" data-a="addDecision">＋</button></div>
+    ${[...p.decisions].sort(byDateDesc).map(d => `<div class="chk" data-a="editDecision" data-id="${d.id}"><div class="grow">${esc(d.text)}<div class="mute small">${fmtDate(d.date)}</div></div></div>`).join('')
+    || '<div class="mute">Καμία καταγεγραμμένη απόφαση.</div>'}</div>`;
+}
+
+/* ---------- generic form sheet ---------- */
+let sheetSubmit = null;
+function openSheet(html) { const s = $('#sheet'); s.innerHTML = `<div class="panel">${html}</div>`; s.hidden = false; }
+function closeSheet() { const s = $('#sheet'); s.hidden = true; s.innerHTML = ''; sheetSubmit = null; }
+function field(f, val) {
+  const v = val ?? f.def ?? '';
+  const attrs = `name="${f.k}" ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.list ? `list="${f.list}"` : ''}`;
+  let input;
+  if (f.type === 'textarea' || f.type === 'big') input = `<textarea ${attrs} class="${f.type === 'big' ? 'big' : ''}">${esc(v)}</textarea>`;
+  else if (f.type === 'select') input = `<select ${attrs}>${f.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  else if (f.type === 'check') return `<label class="f cb"><input type="checkbox" name="${f.k}" ${v ? 'checked' : ''}><span>${esc(f.label)}</span></label>`;
+  else input = `<input ${attrs} type="${f.type === 'money' ? 'text' : f.type || 'text'}" ${f.type === 'money' || f.type === 'decimal' ? 'inputmode="decimal"' : ''} value="${esc(v)}">`;
+  return `<label class="f"><span>${esc(f.label)}</span>${input}</label>`;
+}
+function form({ title, fields, value = {}, onSave, onDelete, saveLabel = 'Αποθήκευση', extra = '' }) {
+  const rows = fields.map(f => Array.isArray(f) ? `<div class="two">${f.map(x => field(x, value[x.k])).join('')}</div>` : field(f, value[f.k])).join('');
+  openSheet(`<h2><span>${esc(title)}</span><button data-a="close">✕</button></h2><form id="frm">${rows}${extra}
+    <div class="formbtns">${onDelete ? '<button type="button" class="btn danger" data-a="formDelete">Διαγραφή</button>' : ''}<button class="btn">${esc(saveLabel)}</button></div></form>`);
+  sheetSubmit = { fields: fields.flat(), onSave, onDelete };
+}
+function readForm() {
+  const out = {};
+  for (const f of sheetSubmit.fields) {
+    const el = $(`#frm [name="${f.k}"]`);
+    if (!el) continue;
+    out[f.k] = f.type === 'check' ? el.checked : el.value.trim();
+  }
+  return out;
+}
+function touch(p) { p.updated = new Date().toISOString(); save(); render(); }
+function confirmDel(what) { return confirm(`Να διαγραφεί ${what};`); }
+
+/* ---------- forms ---------- */
+const F = {
+  info: [{ k: 'name', label: 'Όνομα έργου', ph: 'π.χ. Κήπος Παπαδόπουλου, Κηφισιά' }, [{ k: 'code', label: 'Κωδικός', ph: 'KIFISIA24' }, { k: 'area', label: 'Έκταση (m²)', type: 'decimal' }],
+    { k: 'location', label: 'Τοποθεσία' }, [{ k: 'start', label: 'Ημ. έναρξης', type: 'date' }, { k: 'nas', label: 'Φάκελος NAS', ph: 'ΕΡΓΑ/KIFISIA24' }],
+    { k: 'c_name', label: 'Πελάτης' }, [{ k: 'c_phone', label: 'Τηλέφωνο', type: 'tel' }, { k: 'c_email', label: 'Email', type: 'email' }],
+    { k: 'c_address', label: 'Διεύθυνση' }, { k: 'c_notes', label: 'Σημειώσεις πελάτη', type: 'textarea' }, { k: 'archived', label: 'Αρχειοθετημένο έργο', type: 'check' }],
+  brief: [{ k: 'wishes', label: 'Επιθυμίες', type: 'textarea' }, { k: 'uses', label: 'Χρήσεις (παιδιά, κατοικίδια, μαγείρεμα, πισίνα…)', type: 'textarea' },
+    { k: 'style', label: 'Στυλ / αναφορές', type: 'textarea' }, { k: 'care', label: 'Συντήρηση (πόσο χρόνο θέλει να διαθέτει)' }, { k: 'budget', label: 'Budget-στόχος' }],
+  site: [{ k: 'sun', label: 'Προσανατολισμός / ηλιασμός', type: 'textarea' }, { k: 'soil', label: 'Έδαφος' }, { k: 'water', label: 'Νερό (παροχή, πίεση, γεώτρηση)' },
+    { k: 'power', label: 'Ρεύμα (παροχές έξω)' }, { k: 'existing', label: 'Υπάρχουσα βλάστηση που μένει', type: 'textarea' }],
+  diary: [{ k: 'type', label: 'Τύπος', type: 'select', options: DIARY_TYPES }, { k: 'title', label: 'Τίτλος', ph: 'π.χ. Παρουσίαση προσχεδίου' },
+    [{ k: 'date', label: 'Ημερομηνία', type: 'date' }, { k: 'time', label: 'Ώρα', type: 'time' }],
+    [{ k: 'dur', label: 'Διάρκεια (λεπτά)', type: 'number', def: '60' }, { k: 'place', label: 'Τόπος' }],
+    { k: 'text', label: 'Σημειώσεις', type: 'big' }, { k: 'done', label: 'Έγινε', type: 'check' }],
+  comm: [[{ k: 'channel', label: 'Κανάλι', type: 'select', options: CHANNELS }, { k: 'dir', label: 'Κατεύθυνση', type: 'select', options: DIRS }],
+    [{ k: 'date', label: 'Ημερομηνία', type: 'date' }, { k: 'time', label: 'Ώρα', type: 'time' }],
+    { k: 'subject', label: 'Θέμα (προαιρετικό)' }, { k: 'text', label: 'Κείμενο (επικόλληση)', type: 'big' }],
+  stage: [{ k: 'state', label: 'Κατάσταση', type: 'select', options: STATES.map(s => `${s} ${STATE_NAMES[s]}`) }, { k: 'mode', label: 'Τρόπος', type: 'select', options: MODES },
+    { k: 'files', label: 'Αρχεία εξόδου', ph: 'π.χ. KIFISIA24_03_masterplan_v2.dxf' }, { k: 'note', label: 'Σημειώσεις', type: 'textarea' }],
+  plant: [[{ k: 'code', label: 'Κωδικός', ph: 'ΘΑ-01' }, { k: 'qty', label: 'Ποσότητα', type: 'decimal' }],
+    { k: 'latin', label: 'Λατινικό όνομα', list: 'libLatin' }, [{ k: 'greek', label: 'Κοινό όνομα' }, { k: 'cat', label: 'Κατηγορία', type: 'select', options: ['', ...PLANT_CATS] }],
+    [{ k: 'size', label: 'Μέγεθος / γλάστρα', ph: 'π.χ. 3lt, Ø14, 10-12cm' }, { k: 'price', label: 'Τιμή μονάδας €', type: 'money' }],
+    [{ k: 'height', label: 'Ύψος', ph: 'π.χ. 0.6-0.8m' }, { k: 'width', label: 'Πλάτος' }], { k: 'notes', label: 'Σημειώσεις', type: 'textarea' }],
+  lib: [{ k: 'latin', label: 'Λατινικό όνομα' }, [{ k: 'greek', label: 'Κοινό όνομα' }, { k: 'code', label: 'Κωδικός' }],
+    [{ k: 'cat', label: 'Κατηγορία', type: 'select', options: ['', ...PLANT_CATS] }, { k: 'size', label: 'Μέγεθος / γλάστρα' }],
+    [{ k: 'height', label: 'Ύψος ωρίμανσης' }, { k: 'width', label: 'Πλάτος ωρίμανσης' }], [{ k: 'water', label: 'Νερό' }, { k: 'sun', label: 'Έκθεση' }],
+    { k: 'price', label: 'Τιμή €', type: 'money' }, { k: 'notes', label: 'Σημειώσεις', type: 'textarea' }],
+  fin: [[{ k: 'type', label: 'Τύπος', type: 'select', options: FIN_TYPES }, { k: 'date', label: 'Ημερομηνία', type: 'date' }],
+    [{ k: 'amount', label: 'Ποσό €', type: 'money' }, { k: 'cat', label: 'Κατηγορία', type: 'select', options: ['', ...FIN_CATS] }],
+    { k: 'desc', label: 'Περιγραφή' }, { k: 'method', label: 'Τρόπος (μετρητά, τράπεζα…)' }],
+  offer: [[{ k: 'agreed', label: 'Συμφωνημένο ποσό €', type: 'money' }, { k: 'offer', label: 'Ποσό προσφοράς €', type: 'money' }],
+    [{ k: 'offerState', label: 'Κατάσταση προσφοράς', type: 'select', options: OFFER_STATES }, { k: 'offerDate', label: 'Ημ. αποστολής', type: 'date' }],
+    { k: 'notes', label: 'Σημειώσεις (ΦΠΑ, όροι πληρωμής…)', type: 'textarea' }],
+};
+function libDatalist() { return `<datalist id="libLatin">${db.library.map(x => `<option value="${esc(x.latin)}">${esc(x.greek || '')}</option>`).join('')}</datalist>`; }
+
+function editInfo(p, isNew) {
+  const v = { ...p, ...Object.fromEntries(Object.entries(p.client).map(([k, x]) => ['c_' + k, x])) };
+  form({ title: isNew ? 'Νέο έργο' : 'Στοιχεία έργου', fields: F.info, value: v,
+    onSave: d => {
+      for (const k of ['name', 'code', 'area', 'location', 'start', 'nas', 'archived']) p[k] = d[k];
+      for (const k of ['name', 'phone', 'email', 'address', 'notes']) p.client[k] = d['c_' + k];
+      if (!p.code) p.code = slug(p.location || p.client.name || p.name).split('_')[0].slice(0, 10) + String(new Date().getFullYear()).slice(2);
+      if (isNew) { db.projects.push(p); save(); closeSheet(); go({ view: 'project', id: p.id, sec: 'info' }); return false; }
+    },
+    onDelete: isNew ? null : () => {
+      if (!confirm(`Να διαγραφεί ΟΡΙΣΤΙΚΑ το έργο «${p.name}» με όλα τα δεδομένα και τις φωτογραφίες του;`)) return false;
+      p.photos.forEach(x => delPhoto(x.id));
+      db.projects = db.projects.filter(x => x !== p); save(); closeSheet(); stack.pop(); render(true); return false;
+    } });
+}
+function editList(p, listName, fields, item, title, defaults) {
+  const isNew = !item;
+  item ||= { id: uid(), ...defaults };
+  form({ title, fields, value: item, extra: listName === 'plants' ? libDatalist() : '',
+    onSave: d => { Object.assign(item, d); if (isNew) p[listName].push(item); },
+    onDelete: isNew ? null : () => { if (!confirmDel('η εγγραφή')) return false; p[listName] = p[listName].filter(x => x !== item); } });
+  if (listName === 'plants') {
+    $('#frm [name=latin]').addEventListener('change', e => {
+      const L = db.library.find(x => x.latin === e.target.value); if (!L) return;
+      for (const k of ['greek', 'cat', 'size', 'height', 'width', 'price', 'code']) {
+        const el = $(`#frm [name=${k}]`); if (el && !el.value && L[k]) el.value = L[k];
+      }
+    });
+  }
+}
+
+/* ---------- CSV ---------- */
+function parseCSV(text) {
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = [';', '\t', ','].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === delim) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+const COLS = {
+  code: /^(κωδ|code|id$|α\/α)/i, latin: /(λατιν|latin|botan|επιστημ|species|είδος)/i, greek: /(κοιν|ελλην|greek|common|όνομα|name)/i,
+  cat: /(κατηγ|categ|τύπος|type)/i, height: /(ύψος|υψος|height)/i, width: /(πλάτ|πλατ|width|spread)/i,
+  size: /(γλάστ|γλαστ|μέγεθ|μεγεθ|size|pot|container|lt\b)/i, water: /(νερ|water|άρδευ)/i, sun: /(έκθεσ|εκθεσ|ήλι|ηλι|sun|expos)/i,
+  price: /(τιμ|price|κόστ|κοστ|€|eur)/i, qty: /(ποσότ|ποσοτ|τεμ|qty|quant|count|αριθ)/i, notes: /(σημει|σχόλ|note|comment|παρατ)/i,
+};
+function mapHeader(h) {
+  const used = new Set(), map = {};
+  const order = ['qty', 'price', 'code', 'latin', 'cat', 'height', 'width', 'size', 'water', 'sun', 'notes', 'greek'];
+  for (const k of order) {
+    const i = h.findIndex((x, j) => !used.has(j) && COLS[k].test(x.trim()));
+    if (i >= 0) { map[k] = i; used.add(i); }
+  }
+  return map;
+}
+function csvToPlants(text) {
+  const rows = parseCSV(text); if (rows.length < 2) return [];
+  const map = mapHeader(rows[0]);
+  if (map.latin == null && map.greek == null) throw new Error('Δεν βρέθηκε στήλη με όνομα φυτού (π.χ. «Λατινικό» ή «Όνομα»).');
+  return rows.slice(1).map(r => {
+    const o = { id: uid() };
+    for (const [k, i] of Object.entries(map)) { const v = (r[i] || '').trim(); if (v) o[k] = v; }
+    return o;
+  }).filter(o => o.latin || o.greek);
+}
+function toCSV(rows, cols) {
+  const q = v => { const s = String(v ?? ''); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return '﻿' + [cols.map(c => c[1]).join(';'), ...rows.map(r => cols.map(c => q(r[c[0]])).join(';'))].join('\r\n');
+}
+const PLANT_COLS = [['code', 'Κωδικός'], ['latin', 'Λατινικό'], ['greek', 'Κοινό όνομα'], ['cat', 'Κατηγορία'], ['size', 'Μέγεθος/Γλάστρα'],
+  ['height', 'Ύψος'], ['width', 'Πλάτος'], ['qty', 'Ποσότητα'], ['price', 'Τιμή'], ['water', 'Νερό'], ['sun', 'Έκθεση'], ['notes', 'Σημειώσεις']];
+
+/* ---------- ΕΡΓΟ.md export / import ---------- */
+function projectMarkdown(p, opts = {}) {
+  const L = [];
+  const line = (k, v) => L.push(`- **${k}:** ${v ?? ''}`);
+  L.push(`# ΕΡΓΟ: ${p.name || ''} / ${p.code || ''}`, '');
+  line('Πελάτης', p.client.name); line('Τηλέφωνο', p.client.phone); line('Email', p.client.email); line('Διεύθυνση', p.client.address);
+  line('Τοποθεσία', p.location); line('Έκταση κήπου (m²)', p.area); line('Ημ. έναρξης', p.start); line('Φάκελος NAS', p.nas);
+  const si = currentStage(p); line('Τρέχον στάδιο', si === null ? 'όλα ολοκληρώθηκαν' : si);
+  if (p.client.notes) line('Σημειώσεις πελάτη', p.client.notes.replace(/\n/g, ' '));
+  L.push('', '## Κατάσταση σταδίων', 'Τρόπος λειτουργίας: ΑΥΤΟΜΑΤΑ / ΕΛΕΓΧΟΣ / ΧΕΙΡΟΚΙΝΗΤΑ. Κατάσταση: ⬜ δεν ξεκίνησε · 🟡 σε εξέλιξη ·',
+    '🟢 ολοκληρώθηκε · ⏭ δεν χρειάζεται.', '', '| # | Στάδιο | Κατάσταση | Τρόπος | Αρχεία εξόδου |', '|---|--------|-----------|--------|---------------|');
+  p.stages.forEach((s, i) => L.push(`| ${i} | ${STAGES[i][0]} | ${s.state} | ${s.mode} | ${[s.files, s.note].filter(Boolean).join(' — ').replace(/\|/g, '/').replace(/\n/g, ' ')} |`));
+  const b = p.brief, t = p.site;
+  L.push('', '## Brief πελάτη', `- Επιθυμίες: ${b.wishes || ''}`, `- Χρήσεις (παιδιά, κατοικίδια, μαγείρεμα, πισίνα…): ${b.uses || ''}`, `- Στυλ / αναφορές: ${b.style || ''}`,
+    `- Συντήρηση (πόσο χρόνο θέλει να διαθέτει): ${b.care || ''}`, `- Budget-στόχος: ${b.budget || ''}`);
+  L.push('', '## Δεδομένα τόπου', `- Προσανατολισμός / ηλιασμός: ${t.sun || ''}`, `- Έδαφος: ${t.soil || ''}`, `- Νερό (παροχή, πίεση, γεώτρηση): ${t.water || ''}`,
+    `- Ρεύμα (παροχές έξω): ${t.power || ''}`, `- Υπάρχουσα βλάστηση που μένει: ${t.existing || ''}`);
+  L.push('', '## Αποφάσεις (με ημερομηνία)');
+  [...p.decisions].sort(byDateAsc).forEach(d => L.push(`- ${d.date}: ${d.text.replace(/\n/g, ' ')}`));
+  if (!p.decisions.length) L.push('- ');
+  L.push('', '## Εκκρεμότητες');
+  p.todos.forEach(x => L.push(`- [${x.done ? 'x' : ' '}] ${x.text.replace(/\n/g, ' ')}${x.due ? ` (έως ${x.due})` : ''}`));
+  if (!p.todos.length) L.push('- [ ] ');
+  if (opts.plants !== false && p.plants.length) {
+    L.push('', '## Φυτά', '| Κωδικός | Λατινικό | Κοινό όνομα | Κατηγορία | Μέγεθος | Ύψος | Πλάτος | Ποσότητα | Τιμή € |', '|---|---|---|---|---|---|---|---|---|');
+    p.plants.forEach(x => L.push(`| ${[x.code, x.latin, x.greek, x.cat, x.size, x.height, x.width, x.qty, x.price].map(v => String(v || '').replace(/\|/g, '/')).join(' | ')} |`));
+  }
+  if (opts.diary !== false && p.diary.length) {
+    L.push('', '## Ημερολόγιο έργου');
+    [...p.diary].sort(byDateAsc).forEach(d => L.push(`- ${d.date} ${d.time || ''} · ${d.type}${d.title ? ': ' + d.title : ''}${d.place ? ' @ ' + d.place : ''}${d.done ? ' ✓' : ''}${d.text ? '\n  ' + d.text.replace(/\n/g, '\n  ') : ''}`));
+  }
+  if (opts.finance !== false && (p.finance.items.length || p.finance.agreed || p.finance.offer)) {
+    const f = finance(p), fin = p.finance;
+    L.push('', '## Οικονομικά', `- Προσφορά: ${fin.offer || ''} € (${fin.offerState || 'Δεν στάλθηκε'}${fin.offerDate ? ', ' + fin.offerDate : ''})`,
+      `- Συμφωνημένο: ${f.agreed} € · Εισπράχθηκαν: ${f.inc} € · Υπόλοιπο: ${f.due} € · Έξοδα: ${f.exp} €`);
+    if (fin.notes) L.push(`- Σημειώσεις: ${fin.notes.replace(/\n/g, ' ')}`);
+    [...fin.items].sort(byDateAsc).forEach(i => L.push(`- ${i.date} ${i.type} ${i.amount} €${i.cat ? ' · ' + i.cat : ''}${i.desc ? ' · ' + i.desc : ''}`));
+  }
+  if (opts.comms !== false && p.comms.length) {
+    L.push('', '## Επικοινωνία με τον πελάτη');
+    [...p.comms].sort(byDateAsc).forEach(m => L.push('', `### ${m.date} ${m.time || ''} · ${m.channel} · ${m.dir}${m.subject ? ' · ' + m.subject : ''}`, '', m.text));
+  }
+  if (p.photos.length) {
+    L.push('', '## Φωτογραφίες στο κινητό');
+    p.photos.forEach(x => L.push(`- ${x.date} · ${x.cat}${x.caption ? ' · ' + x.caption : ''}`));
+  }
+  return L.join('\n') + '\n';
+}
+
+function importMarkdown(text) {
+  const get = k => { const m = text.match(new RegExp(`^- \\*\\*${k}[^*]*:\\*\\*[ \\t]*(.*)$`, 'm')); return m ? m[1].trim() : undefined; };
+  const head = (text.match(/^# ΕΡΓΟ:\s*(.*)$/m) || [])[1] || '';
+  let [name, code] = head.split(' / ').map(s => s && s.trim());
+  if (!code && /^[A-Z0-9_]+$/.test(name || '')) { code = name; }
+  let p = db.projects.find(x => code && x.code === code) || db.projects.find(x => name && x.name === name);
+  const isNew = !p;
+  if (isNew) p = newProject({ name: name || code || 'Εισαγωγή', code: code || '' });
+  const set = (obj, k, v) => { if (v !== undefined && v !== '' && v !== '<όνομα / κωδικός>') obj[k] = v; };
+  set(p.client, 'name', get('Πελάτης')); set(p.client, 'phone', get('Τηλέφωνο')); set(p.client, 'email', get('Email')); set(p.client, 'address', get('Διεύθυνση'));
+  set(p, 'location', get('Τοποθεσία')); set(p, 'area', get('Έκταση')); set(p, 'start', get('Ημ\\. έναρξης')); set(p, 'nas', get('Φάκελος NAS'));
+  for (const m of text.matchAll(/^\|\s*(\d+)\s*\|[^|]*\|\s*(⬜|🟡|🟢|⏭)\s*\|\s*([^|]*)\|\s*([^|]*)\|/gmu)) {
+    const s = p.stages[+m[1]]; if (!s) continue;
+    s.state = m[2]; if (MODES.includes(m[3].trim())) s.mode = m[3].trim(); s.files = m[4].trim();
+  }
+  const sec = h => { const m = text.match(new RegExp(`^## ${h}[^\\n]*\\n([\\s\\S]*?)(?=^## |$(?![\\s\\S]))`, 'm')); return m ? m[1] : ''; };
+  const val = (block, label) => { const m = block.match(new RegExp(`^- ${label}[^:\\n]*:[ \\t]*(.*)$`, 'm')); return m ? m[1].trim() : undefined; };
+  const br = sec('Brief'), si = sec('Δεδομένα τόπου');
+  set(p.brief, 'wishes', val(br, 'Επιθυμίες')); set(p.brief, 'uses', val(br, 'Χρήσεις')); set(p.brief, 'style', val(br, 'Στυλ'));
+  set(p.brief, 'care', val(br, 'Συντήρηση')); set(p.brief, 'budget', val(br, 'Budget'));
+  set(p.site, 'sun', val(si, 'Προσανατολισμός')); set(p.site, 'soil', val(si, 'Έδαφος')); set(p.site, 'water', val(si, 'Νερό'));
+  set(p.site, 'power', val(si, 'Ρεύμα')); set(p.site, 'existing', val(si, 'Υπάρχουσα'));
+  for (const m of sec('Αποφάσεις').matchAll(/^- (?:(\d{4}-\d{2}-\d{2})[: ]+)?(.+)$/gm)) {
+    const t = m[2].trim(); if (!t || p.decisions.some(d => d.text === t)) continue;
+    p.decisions.push({ id: uid(), date: m[1] || today(), text: t });
+  }
+  for (const m of sec('Εκκρεμότητες').matchAll(/^- \[( |x|X)\] (.+)$/gm)) {
+    const t = m[2].trim(); if (!t) continue;
+    const old = p.todos.find(x => x.text === t);
+    if (old) old.done = m[1] !== ' '; else p.todos.push({ id: uid(), text: t, done: m[1] !== ' ' });
+  }
+  const pl = sec('Φυτά');
+  if (pl) {
+    const rows = pl.split('\n').filter(l => l.startsWith('|') && !/^\|\s*-/.test(l)).map(l => l.split('|').slice(1, -1).map(s => s.trim()));
+    if (rows.length > 1) {
+      const map = mapHeader(rows[0]);
+      for (const r of rows.slice(1)) {
+        const o = {}; for (const [k, i] of Object.entries(map)) if (r[i]) o[k] = r[i];
+        if (!o.latin && !o.greek) continue;
+        const old = p.plants.find(x => (o.code && x.code === o.code) || (o.latin && x.latin === o.latin));
+        if (old) Object.assign(old, o); else p.plants.push({ id: uid(), ...o });
+      }
+    }
+  }
+  if (isNew) db.projects.push(p);
+  p.updated = new Date().toISOString();
+  save();
+  return { p, isNew };
+}
+
+/* ---------- Claude ---------- */
+function claudeSheet(p) {
+  form({ title: '✦ Στείλε στο Claude', saveLabel: 'Αποστολή ως κείμενο',
+    fields: [{ k: 'ask', label: 'Τι θέλεις να κάνει ο Claude;', type: 'big', ph: 'π.χ. Με βάση την επικοινωνία, φτιάξε προσχέδιο και λίστα φυτών για το στάδιο 2.' },
+      { k: 'comms', label: 'Μαζί η επικοινωνία με τον πελάτη', type: 'check', def: true }, { k: 'diary', label: 'Μαζί το ημερολόγιο', type: 'check', def: true },
+      { k: 'plants', label: 'Μαζί η λίστα φυτών', type: 'check', def: true }, { k: 'finance', label: 'Μαζί τα οικονομικά', type: 'check', def: false }],
+    extra: `<button type="button" class="btn alt" style="width:100%;margin-top:4px" data-a="claudeFile">Αποστολή ως αρχείο ΕΡΓΟ.md</button>
+      <div class="mute small" style="margin-top:8px">Στο παράθυρο που ανοίγει διάλεξε την εφαρμογή Claude. Οι φωτογραφίες δεν στέλνονται αυτόματα· επισύναψέ τες στη συνομιλία αν χρειάζονται.</div>`,
+    onSave: d => { NATIVE ? NATIVE.shareText(`ΕΡΓΟ ${p.code}`, claudeText(p, d)) : console.log(claudeText(p, d)); } });
+}
+function claudeText(p, d) {
+  return `Έργο κήπου από την εφαρμογή «Έργα Κήπου». Χρησιμοποίησε το skill landscape-workflow.\n` +
+    `Αίτημα: ${d.ask || 'Διάβασε το έργο και πες μου σε ποιο στάδιο είμαστε και τι ακολουθεί.'}\n` +
+    `Όταν τελειώσεις, δώσε μου ενημερωμένο ΕΡΓΟ.md (ίδια μορφή) για να το εισάγω στην εφαρμογή.\n\n---\n\n` + projectMarkdown(p, d);
+}
+
+/* ---------- PDF ---------- */
+function pdfSheet(p) {
+  form({ title: '📄 Εξαγωγή PDF', saveLabel: 'Δημιουργία PDF',
+    fields: [{ k: 'kind', label: 'Τύπος', type: 'select', options: ['Πλήρης αναφορά (εσωτερική)', 'Για τον πελάτη'] },
+      { k: 'info', label: 'Στοιχεία έργου & πελάτη', type: 'check', def: true }, { k: 'plan', label: 'Γενικό σχέδιο', type: 'check', def: true },
+      { k: 'brief', label: 'Brief & δεδομένα τόπου', type: 'check', def: true }, { k: 'stages', label: 'Στάδια', type: 'check', def: true },
+      { k: 'plants', label: 'Λίστα φυτών', type: 'check', def: true }, { k: 'prices', label: 'Τιμές φυτών', type: 'check', def: false },
+      { k: 'diary', label: 'Ημερολόγιο', type: 'check', def: true }, { k: 'todos', label: 'Εκκρεμότητες & αποφάσεις', type: 'check', def: true },
+      { k: 'finance', label: 'Οικονομικά', type: 'check', def: false }, { k: 'comms', label: 'Επικοινωνία', type: 'check', def: false },
+      { k: 'photos', label: 'Φωτογραφίες', type: 'check', def: false }],
+    onSave: d => { printProject(p, d); } });
+  $('#frm [name=kind]').addEventListener('change', e => {
+    const client = e.target.value === 'Για τον πελάτη';
+    for (const k of ['finance', 'comms', 'todos', 'diary', 'prices']) $(`#frm [name=${k}]`).checked = !client && k !== 'finance' && k !== 'comms' && k !== 'prices';
+    $('#frm [name=stages]').checked = !client;
+  });
+}
+async function printProject(p, o) {
+  const T = (rows) => rows.filter(r => r[1]).map(([k, v]) => `<tr><th style="width:32%">${k}</th><td class="pre">${esc(v)}</td></tr>`).join('');
+  const plan = p.photos.find(x => x.cat === 'Σχέδιο');
+  let h = `<div class="head"><div><h1>${esc(p.name)}</h1><div>${esc([p.code, p.location, p.area && p.area + ' m²'].filter(Boolean).join(' · '))}</div></div>
+    <div style="text-align:right"><b>${esc(db.settings.studio || '')}</b><br><span style="font-size:8.5pt">${esc(db.settings.contact || '')}</span><br>${fmtDate(today())}</div></div>`;
+  if (o.info) h += `<h2>Στοιχεία</h2><table>${T([['Πελάτης', p.client.name], ['Τηλέφωνο', p.client.phone], ['Email', p.client.email], ['Διεύθυνση', p.client.address],
+    ['Τοποθεσία', p.location], ['Έκταση', p.area && p.area + ' m²'], ['Έναρξη', fmtDate(p.start)]])}</table>`;
+  if (o.plan && plan) h += `<h2>Γενικό σχέδιο</h2><img class="planimg" data-photo="${plan.id}">${plan.caption ? `<div>${esc(plan.caption)}</div>` : ''}`;
+  const briefRows = T([['Επιθυμίες', p.brief.wishes], ['Χρήσεις', p.brief.uses], ['Στυλ', p.brief.style],
+    ['Συντήρηση', p.brief.care], ['Budget-στόχος', p.brief.budget], ['Ηλιασμός', p.site.sun], ['Έδαφος', p.site.soil], ['Νερό', p.site.water],
+    ['Ρεύμα', p.site.power], ['Υπάρχουσα βλάστηση', p.site.existing]]);
+  if (o.brief && briefRows) h += `<h2>Brief & δεδομένα τόπου</h2><table>${briefRows}</table>`;
+  if (o.stages) h += `<h2>Στάδια</h2><table><tr><th>#</th><th>Στάδιο</th><th>Κατάσταση</th><th>Αρχεία / σημειώσεις</th></tr>${p.stages.map((s, i) =>
+    `<tr><td>${i}</td><td>${STAGES[i][0]}</td><td style="white-space:nowrap">${s.state} ${STATE_NAMES[s.state]}</td><td>${esc([s.files, s.note].filter(Boolean).join(' — '))}</td></tr>`).join('')}</table>`;
+  if (o.plants && p.plants.length) {
+    const tot = plantsTotal(p);
+    h += `<h2>Φυτά</h2><table><tr><th>Κωδ.</th><th>Λατινικό</th><th>Κοινό όνομα</th><th>Μέγεθος</th><th>Ύψος</th><th class="num">Τεμ.</th>${o.prices ? '<th class="num">Τιμή</th><th class="num">Σύνολο</th>' : ''}</tr>
+      ${p.plants.map(x => `<tr><td>${esc(x.code)}</td><td><i>${esc(x.latin)}</i></td><td>${esc(x.greek)}</td><td>${esc(x.size)}</td><td>${esc(x.height)}</td><td class="num">${esc(x.qty)}</td>
+      ${o.prices ? `<td class="num">${x.price ? money(x.price) : ''}</td><td class="num">${x.price ? money(num(x.price) * num(x.qty || 1)) : ''}</td>` : ''}</tr>`).join('')}
+      <tr><th colspan="5">Σύνολο</th><th class="num">${p.plants.reduce((s, x) => s + num(x.qty), 0)}</th>${o.prices ? `<th></th><th class="num">${money(tot)}</th>` : ''}</tr></table>`;
+  }
+  if (o.diary && p.diary.length) h += `<h2>Ημερολόγιο</h2><table><tr><th>Ημερομηνία</th><th>Τύπος</th><th>Περιγραφή</th></tr>${[...p.diary].sort(byDateAsc).map(d =>
+    `<tr><td>${fmtDate(d.date)} ${esc(d.time || '')}</td><td>${esc(d.type)}</td><td class="pre"><b>${esc(d.title || '')}</b>${d.place ? ' · ' + esc(d.place) : ''}${d.text ? '\n' + esc(d.text) : ''}</td></tr>`).join('')}</table>`;
+  if (o.todos && (p.todos.length || p.decisions.length)) h += `<h2>Εκκρεμότητες & αποφάσεις</h2><table>${p.todos.map(t => `<tr><td style="width:8%">${t.done ? '☑' : '☐'}</td><td>${esc(t.text)}</td></tr>`).join('')}
+    ${[...p.decisions].sort(byDateAsc).map(d => `<tr><td>${fmtDate(d.date)}</td><td>✔ ${esc(d.text)}</td></tr>`).join('')}</table>`;
+  if (o.finance) {
+    const f = finance(p);
+    h += `<h2>Οικονομικά</h2><table>${T([['Προσφορά', p.finance.offer && `${money(p.finance.offer)} (${p.finance.offerState || ''})`], ['Συμφωνημένο', f.agreed && money(f.agreed)],
+      ['Εισπράχθηκαν', money(f.inc)], ['Υπόλοιπο', money(f.due)], ['Έξοδα', money(f.exp)], ['Σημειώσεις', p.finance.notes]])}</table>
+      ${p.finance.items.length ? `<table><tr><th>Ημερομηνία</th><th>Τύπος</th><th>Περιγραφή</th><th class="num">Ποσό</th></tr>${[...p.finance.items].sort(byDateAsc).map(i =>
+        `<tr><td>${fmtDate(i.date)}</td><td>${esc(i.type)}</td><td>${esc([i.cat, i.desc].filter(Boolean).join(' · '))}</td><td class="num">${money(i.amount)}</td></tr>`).join('')}</table>` : ''}`;
+  }
+  if (o.comms && p.comms.length) h += `<h2>Επικοινωνία</h2><table>${[...p.comms].sort(byDateAsc).map(m =>
+    `<tr><td style="width:24%">${fmtDate(m.date)} ${esc(m.time || '')}<br>${esc(m.channel)} · ${esc(m.dir)}</td><td class="pre">${m.subject ? `<b>${esc(m.subject)}</b>\n` : ''}${esc(m.text)}</td></tr>`).join('')}</table>`;
+  if (o.photos) {
+    const ph = p.photos.filter(x => x.cat !== 'Σχέδιο' && x.cat !== 'Έγγραφο');
+    if (ph.length) h += `<h2>Φωτογραφίες</h2><div class="pgrid">${ph.map(x => `<figure><img data-photo="${x.id}"><figcaption>${fmtDate(x.date)} · ${esc(x.cat)}${x.caption ? ' · ' + esc(x.caption) : ''}</figcaption></figure>`).join('')}</div>`;
+  }
+  h += `<div class="foot">${esc(db.settings.studio || '')} · ${esc(p.code || '')} · ${fmtDate(today())}</div>`;
+  const pr = $('#print'); pr.innerHTML = h;
+  await fillPhotos(pr);
+  await Promise.all([...pr.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  const name = `${p.code || slug(p.name)}_${today()}`;
+  if (NATIVE) NATIVE.printPdf(name); else window.print();
+}
+
+/* ---------- shared text from other apps ---------- */
+window.onSharedText = function (text) {
+  if (!text) return;
+  const active = db.projects.filter(p => !p.archived);
+  if (!active.length) { alert('Φτιάξε πρώτα ένα έργο για να αποθηκεύσεις το μήνυμα.'); return; }
+  const v = cur();
+  const guess = /viber/i.test(text) ? 'Viber' : /@|^(from|από|subject|θέμα):/im.test(text) ? 'Email' : 'Viber';
+  const names = active.map(p => `${p.name} (${p.code})`);
+  const curP = v.view === 'project' ? proj(v.id) : null;
+  form({ title: 'Νέο μήνυμα πελάτη', fields: [{ k: 'proj', label: 'Έργο', type: 'select', options: names }, ...F.comm],
+    value: { proj: curP ? `${curP.name} (${curP.code})` : names[0], channel: guess, dir: 'Από πελάτη', date: today(), time: nowTime(), text },
+    onSave: d => {
+      const p = active[names.indexOf(d.proj)]; delete d.proj;
+      p.comms.push({ id: uid(), ...d }); p.updated = new Date().toISOString(); save();
+      closeSheet(); stack = [stack[0], { view: 'project', id: p.id, sec: 'comms' }]; render(true); return false;
+    } });
+};
+
+/* ---------- photo viewer ---------- */
+async function viewPhoto(p, x) {
+  const el = document.createElement('div'); el.className = 'viewer';
+  el.innerHTML = `<div class="bar"><button class="act" data-a="vclose">✕</button><div class="grow small">${fmtDate(x.date)} · ${esc(x.cat)}<br>${esc(x.caption || '')}</div>
+    <button class="act" data-a="vedit">✎</button></div><img alt="">`;
+  document.body.appendChild(el);
+  el.querySelector('img').src = await getPhoto(x.id);
+  el.onclick = e => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'vclose') el.remove();
+    if (a === 'vedit') { el.remove(); editPhoto(p, x); }
+  };
+}
+function editPhoto(p, x) {
+  form({ title: 'Φωτογραφία', fields: [{ k: 'cat', label: 'Κατηγορία', type: 'select', options: PHOTO_CATS }, { k: 'date', label: 'Ημερομηνία', type: 'date' }, { k: 'caption', label: 'Λεζάντα', type: 'textarea' }],
+    value: x, onSave: d => { Object.assign(x, d); },
+    onDelete: () => { if (!confirmDel('η φωτογραφία')) return false; p.photos = p.photos.filter(y => y !== x); delPhoto(x.id); thumbs.delete(x.id); } });
+}
+async function addPhotos(p, cam, cat) {
+  const files = await pickFiles({ accept: 'image/*', multiple: !cam && !cat, capture: cam });
+  if (!files.length) return;
+  toast('Αποθήκευση φωτογραφιών…');
+  let added = 0;
+  for (const f of files) {
+    try {
+      const data = await shrinkImage(f, cat === 'Σχέδιο' ? 2600 : 1800);
+      const x = { id: uid(), date: today(), cat: cat || (cam ? 'Πεδίο' : 'Πεδίο'), caption: '' };
+      await putPhoto(x.id, data);
+      if (cat === 'Σχέδιο') p.photos.filter(y => y.cat === 'Σχέδιο').forEach(y => { y.cat = 'Έγγραφο'; });
+      p.photos.push(x); added++;
+    } catch (e) { toast('Μία εικόνα δεν διαβάστηκε'); }
+  }
+  touch(p);
+  if (added === 1 && !cat) editPhoto(p, p.photos[p.photos.length - 1]);
+}
+
+/* ---------- backup ---------- */
+async function backup(withPhotos) {
+  const out = { app: 'erga-kipou', version: 1, date: new Date().toISOString(), data: db };
+  if (withPhotos) {
+    out.photos = {};
+    for (const p of db.projects) for (const x of p.photos) out.photos[x.id] = await getPhoto(x.id);
+  }
+  saveFile(`erga_kipou_${today()}${withPhotos ? '_full' : ''}.json`, 'application/json', JSON.stringify(out));
+}
+async function restore() {
+  const [file] = await pickFiles({ accept: 'application/json,.json,text/plain' });
+  if (!file) return;
+  let b;
+  try { b = JSON.parse(await readText(file)); } catch (e) { alert('Το αρχείο δεν είναι αντίγραφο της εφαρμογής.'); return; }
+  if (b.app !== 'erga-kipou' || !b.data) { alert('Το αρχείο δεν είναι αντίγραφο της εφαρμογής.'); return; }
+  const merge = confirm('ΟΚ = συγχώνευση με τα τωρινά έργα (κρατά και τα δύο).\nΆκυρο = διάβασε παρακάτω.');
+  if (!merge && !confirm('Να ΑΝΤΙΚΑΤΑΣΤΑΘΟΥΝ όλα τα τωρινά δεδομένα από το αντίγραφο;')) return;
+  if (merge) {
+    for (const p of b.data.projects) { const i = db.projects.findIndex(x => x.id === p.id); if (i >= 0) db.projects[i] = fixProject(p); else db.projects.push(fixProject(p)); }
+    for (const l of b.data.library || []) if (!db.library.some(x => x.latin === l.latin)) db.library.push(l);
+  } else db = { ...b.data, projects: b.data.projects.map(fixProject) };
+  for (const [id, data] of Object.entries(b.photos || {})) if (data) await putPhoto(id, data);
+  thumbs.clear(); save(); render(true); toast('Η επαναφορά ολοκληρώθηκε');
+}
+
+/* ---------- events ---------- */
+document.addEventListener('input', e => {
+  const k = e.target.dataset.in; if (!k) return;
+  ui[k] = e.target.value;
+  const pos = e.target.selectionStart; render();
+  const inp = $(`[data-in="${k}"]`); inp.focus(); inp.setSelectionRange(pos, pos);
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'newTodo') { e.preventDefault(); act('addTodo'); }
+  if (e.target.id === 'newDecision') { e.preventDefault(); act('addDecision'); }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  if (!sheetSubmit) return;
+  const v = cur(), p = v.view === 'project' ? proj(v.id) : null;
+  const r = sheetSubmit.onSave(readForm());
+  if (r === false) return;
+  closeSheet();
+  if (p) touch(p); else { save(); render(); }
+});
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  if (el.tagName === 'A') return;
+  if (el.dataset.a === 'cycleStage' || el.dataset.a === 'toCal' || el.dataset.a === 'toggleMsg') e.stopPropagation();
+  if (el.type === 'checkbox' && el.dataset.a !== 'toggleTodo') return;
+  act(el.dataset.a, el.dataset);
+});
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+
+function act(a, ds = {}) {
+  const v = cur(), p = v.view === 'project' ? proj(v.id) : null;
+  const find = (list) => list.find(x => x.id === ds.id);
+  switch (a) {
+    case 'tab': replace({ view: 'home', tab: ds.k }); break;
+    case 'back': window.goBack(); break;
+    case 'close': closeSheet(); break;
+    case 'formDelete': {
+      const r = sheetSubmit.onDelete(); if (r === false) return;
+      closeSheet(); if (p) touch(p); else { save(); render(); } break;
+    }
+    case 'open': go({ view: 'project', id: ds.id, sec: 'info' }); break;
+    case 'sec': v.sec = ds.k; render(true); break;
+    case 'newProject': editInfo(newProject({ start: today() }), true); break;
+    case 'editInfo': editInfo(p); break;
+    case 'editBrief': form({ title: 'Brief πελάτη', fields: F.brief, value: p.brief, onSave: d => { Object.assign(p.brief, d); } }); break;
+    case 'editSite': form({ title: 'Δεδομένα τόπου', fields: F.site, value: p.site, onSave: d => { Object.assign(p.site, d); } }); break;
+    case 'projMenu':
+      openSheet(`<h2><span>${esc(p.name)}</span><button data-a="close">✕</button></h2><div class="menu">
+        <button data-a="claude">✦ Στείλε στο Claude<small>Στοιχεία, επικοινωνία και αίτημα, για σχέδια και κείμενα</small></button>
+        <button data-a="pdf">📄 Εξαγωγή PDF<small>Αναφορά έργου ή έγγραφο για τον πελάτη</small></button>
+        <button data-a="saveMd">⬇ Αποθήκευση ΕΡΓΟ.md<small>Για τον φάκελο του έργου στο NAS</small></button>
+        <button data-a="importMd">⬆ Ενημέρωση από ΕΡΓΟ.md<small>Από το NAS ή από απάντηση του Claude</small></button>
+        <button data-a="editInfo">✎ Στοιχεία / αρχειοθέτηση / διαγραφή</button></div>`);
+      break;
+    case 'claude': closeSheet(); claudeSheet(p); break;
+    case 'claudeFile': {
+      const d = readForm(); closeSheet();
+      if (NATIVE) NATIVE.shareFile(`ΕΡΓΟ_${p.code || slug(p.name)}.md`, 'text/markdown', claudeText(p, d)); break;
+    }
+    case 'pdf': closeSheet(); pdfSheet(p); break;
+    case 'saveMd': closeSheet(); saveFile('ΕΡΓΟ.md', 'text/markdown', projectMarkdown(p)); break;
+    case 'importMd': closeSheet(); (async () => {
+      const [f] = await pickFiles({ accept: '.md,text/markdown,text/plain,text/*' }); if (!f) return;
+      try {
+        const r = importMarkdown(await readText(f));
+        toast(r.isNew ? 'Δημιουργήθηκε νέο έργο' : 'Το έργο ενημερώθηκε');
+        stack = [stack[0], { view: 'project', id: r.p.id, sec: 'info' }]; render(true);
+      } catch (err) { alert('Δεν διαβάστηκε το ΕΡΓΟ.md: ' + err.message); }
+    })(); break;
+
+    case 'addDiary': editList(p, 'diary', F.diary, null, ds.type || 'Νέα εγγραφή', { type: ds.type || 'Ραντεβού', date: today(), time: ds.type === 'Σημείωση' ? nowTime() : '', dur: '60' }); break;
+    case 'editDiary': {
+      const pp = proj(ds.pid) || p; const item = pp.diary.find(x => x.id === ds.id);
+      if (pp !== p) { go({ view: 'project', id: pp.id, sec: 'diary' }); }
+      editList(pp, 'diary', F.diary, item, item.type); break;
+    }
+    case 'toCal': {
+      const pp = proj(ds.pid); const d = pp.diary.find(x => x.id === ds.id);
+      const [y, m, dd] = d.date.split('-').map(Number), [hh, mm] = (d.time || '09:00').split(':').map(Number);
+      const start = new Date(y, m - 1, dd, hh, mm).getTime();
+      if (NATIVE) NATIVE.addToCalendar(`${d.title || d.type} · ${pp.name}`, start, start + (num(d.dur) || 60) * 60000,
+        d.place || pp.client.address || pp.location || '', [pp.client.name, pp.client.phone, d.text].filter(Boolean).join('\n'));
+      break;
+    }
+    case 'addComm': editList(p, 'comms', F.comm, null, 'Νέο μήνυμα', { channel: 'Viber', dir: 'Από πελάτη', date: today(), time: nowTime() }); break;
+    case 'editComm': editList(p, 'comms', F.comm, find(p.comms), 'Μήνυμα'); break;
+    case 'toggleMsg': ui.openMsg.has(ds.id) ? ui.openMsg.delete(ds.id) : ui.openMsg.add(ds.id); render(); break;
+    case 'cycleStage': { const s = p.stages[ds.i]; s.state = STATES[(STATES.indexOf(s.state) + 1) % STATES.length]; touch(p); break; }
+    case 'editStage': {
+      const s = p.stages[ds.i];
+      form({ title: `${ds.i}. ${STAGES[ds.i][0]}`, fields: F.stage, value: { ...s, state: `${s.state} ${STATE_NAMES[s.state]}` },
+        onSave: d => { Object.assign(s, d, { state: d.state.split(' ')[0] }); } });
+      break;
+    }
+    case 'addPlant': editList(p, 'plants', F.plant, null, 'Νέο φυτό', {}); break;
+    case 'editPlant': editList(p, 'plants', F.plant, find(p.plants), 'Φυτό'); break;
+    case 'fromLib': {
+      openSheet(`<h2><span>Από το φυτολόγιο</span><button data-a="close">✕</button></h2>
+        <div class="mute small" style="margin-bottom:8px">Διάλεξε φυτά· μπαίνουν στη λίστα του έργου και συμπληρώνεις ποσότητες.</div>
+        <form id="libpick">${[...db.library].sort((a, b) => (a.latin || '').localeCompare(b.latin || '')).map(x =>
+          `<label class="f cb"><input type="checkbox" value="${x.id}"><span><i>${esc(x.latin)}</i> <span class="mute">${esc(x.greek || '')}</span></span></label>`).join('')}
+        <div class="formbtns"><button type="button" class="btn" data-a="libAdd">Προσθήκη</button></div></form>`);
+      break;
+    }
+    case 'libAdd': {
+      const ids = [...document.querySelectorAll('#libpick input:checked')].map(i => i.value);
+      for (const id of ids) {
+        const L = db.library.find(x => x.id === id); if (!L || p.plants.some(x => x.latin === L.latin)) continue;
+        const { id: _, water, sun, ...rest } = L; p.plants.push({ id: uid(), ...rest, qty: '' });
+      }
+      closeSheet(); touch(p); break;
+    }
+    case 'editLib': {
+      const item = ds.id ? db.library.find(x => x.id === ds.id) : null;
+      const x = item || { id: uid() };
+      form({ title: item ? 'Φυτό φυτολογίου' : 'Νέο φυτό', fields: F.lib, value: x,
+        onSave: d => { Object.assign(x, d); if (!item) db.library.push(x); },
+        onDelete: item ? () => { if (!confirmDel('το φυτό από το φυτολόγιο')) return false; db.library = db.library.filter(y => y !== item); } : null });
+      break;
+    }
+    case 'importCsv': (async () => {
+      const [f] = await pickFiles({ accept: '.csv,.tsv,.txt,text/csv,text/comma-separated-values,text/plain,text/*' }); if (!f) return;
+      let list;
+      try { list = csvToPlants(await readText(f)); } catch (err) { alert(err.message); return; }
+      if (!list.length) { alert('Δεν βρέθηκαν φυτά στο αρχείο.'); return; }
+      const target = ds.to === 'lib' ? db.library : p.plants;
+      let added = 0, updated = 0;
+      for (const o of list) {
+        const old = target.find(x => (o.code && x.code === o.code) || (o.latin && x.latin && x.latin.toLowerCase() === o.latin.toLowerCase()));
+        if (old) { Object.assign(old, { ...o, id: old.id }); updated++; } else { target.push(o); added++; }
+        if (ds.to !== 'lib' && o.latin && !db.library.some(x => x.latin === o.latin)) { const { qty, ...l } = o; db.library.push({ ...l, id: uid() }); }
+      }
+      if (p) touch(p); else { save(); render(); }
+      alert(`Εισαγωγή: ${added} νέα, ${updated} ενημερώθηκαν.`);
+    })(); break;
+    case 'exportCsv': {
+      const rows = ds.to === 'lib' ? db.library : p.plants;
+      saveFile(ds.to === 'lib' ? `fytologio_${today()}.csv` : `${p.code || 'ERGO'}_04_fyta.csv`, 'text/csv', toCSV(rows, PLANT_COLS)); break;
+    }
+    case 'addFin':
+    case 'editFin': {
+      const item = ds.id ? p.finance.items.find(x => x.id === ds.id) : null; const x = item || { id: uid(), type: ds.type || 'Είσπραξη', date: today() };
+      form({ title: item ? x.type : `Νέα ${x.type === 'Έξοδο' ? 'δαπάνη' : 'είσπραξη'}`, fields: F.fin, value: x,
+        onSave: d => { Object.assign(x, d); if (!item) p.finance.items.push(x); },
+        onDelete: item ? () => { if (!confirmDel('η κίνηση')) return false; p.finance.items = p.finance.items.filter(y => y !== item); } : null });
+      break;
+    }
+    case 'editOffer': form({ title: 'Προσφορά & ποσό', fields: F.offer, value: p.finance, onSave: d => { Object.assign(p.finance, d); } }); break;
+    case 'addPhoto': addPhotos(p, ds.cam === '1'); break;
+    case 'addPlan': addPhotos(p, false, 'Σχέδιο'); break;
+    case 'viewPhoto': viewPhoto(p, find(p.photos)); break;
+    case 'addTodo': { const i = $('#newTodo'); if (!i.value.trim()) return; p.todos.push({ id: uid(), text: i.value.trim(), done: false }); touch(p); $('#newTodo')?.focus(); break; }
+    case 'toggleTodo': { const t = find(p.todos); t.done = !t.done; touch(p); break; }
+    case 'editTodo': editList(p, 'todos', [{ k: 'text', label: 'Εκκρεμότητα', type: 'textarea' }, { k: 'due', label: 'Προθεσμία', type: 'date' }, { k: 'done', label: 'Έγινε', type: 'check' }], find(p.todos), 'Εκκρεμότητα'); break;
+    case 'addDecision': { const i = $('#newDecision'); if (!i.value.trim()) return; p.decisions.push({ id: uid(), date: today(), text: i.value.trim() }); touch(p); break; }
+    case 'editDecision': editList(p, 'decisions', [{ k: 'date', label: 'Ημερομηνία', type: 'date' }, { k: 'text', label: 'Απόφαση', type: 'textarea' }], find(p.decisions), 'Απόφαση'); break;
+    case 'calAll': ui.calAll = ds.v === '1'; render(); break;
+    case 'editSettings': form({ title: 'Γραφείο', fields: [{ k: 'studio', label: 'Όνομα γραφείου (στα PDF)' }, { k: 'contact', label: 'Τηλέφωνο / email / site (στα PDF)', type: 'textarea' }],
+      value: db.settings, onSave: d => { Object.assign(db.settings, d); } }); break;
+    case 'backup': backup(ds.photos === '1'); break;
+    case 'restore': restore(); break;
+  }
+}
+
+/* ---------- start ---------- */
+render(true);
+if (NATIVE) { const t = NATIVE.takeSharedText(); if (t) setTimeout(() => window.onSharedText(t), 300); }
