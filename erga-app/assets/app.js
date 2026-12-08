@@ -265,7 +265,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα Κήπου» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα Κήπου 1.0</div>`;
+  <div class="mute small" style="text-align:center">Έργα Κήπου 1.2</div>`;
 }
 
 /* ---------- project ---------- */
@@ -278,10 +278,10 @@ function projectView(v) {
   const sec = v.sec || 'info';
   const body = { info: infoSec, diary: diarySec, comms: commsSec, stages: stagesSec, plants: plantsSec, finance: financeSec, photos: photosSec, todos: todosSec }[sec](p);
   const fab = { diary: 'addDiary', comms: 'addComm', plants: 'addPlant', finance: 'addFin', photos: 'addPhoto' }[sec];
-  return `<header class="top"><button class="ib" data-a="back">←</button>
+  return `<div class="stick"><header class="top"><button class="ib" data-a="back">←</button>
     <h1>${esc(p.name || 'Χωρίς όνομα')}<small>${esc([p.code, p.client.name].filter(Boolean).join(' · '))}</small></h1>
     <button class="ib" data-a="claude" title="Claude">✦</button><button class="ib" data-a="projMenu">⋮</button></header>
-  <nav class="chips">${SECTIONS.map(([k, l]) => `<button class="chip ${k === sec ? 'on' : ''}" data-a="sec" data-k="${k}">${l}${badgeCount(p, k)}</button>`).join('')}</nav>
+  <nav class="chips">${SECTIONS.map(([k, l]) => `<button class="chip ${k === sec ? 'on' : ''}" data-a="sec" data-k="${k}">${l}${badgeCount(p, k)}</button>`).join('')}</nav></div>
   <main>${body}</main>${fab ? `<button class="fab" data-a="${fab}">＋</button>` : ''}`;
 }
 function badgeCount(p, k) {
@@ -339,7 +339,8 @@ function diarySec(p) {
   const t = today();
   const up = p.diary.filter(d => (d.date || '') >= t && d.type !== 'Σημείωση' && !d.done).sort(byDateAsc);
   const rest = p.diary.filter(d => !up.includes(d)).sort(byDateDesc);
-  return `<div class="btns"><button class="btn sm" data-a="addDiary" data-type="Ραντεβού">＋ Ραντεβού</button>
+  return `<div class="addline"><input id="quickNote" placeholder="Γρήγορη σημείωση…" enterkeyhint="done"><button class="btn sm" data-a="quickNote">＋</button></div>
+    <div class="btns"><button class="btn sm" data-a="addDiary" data-type="Ραντεβού">＋ Ραντεβού</button>
     <button class="btn alt sm" data-a="addDiary" data-type="Σημείωση">＋ Σημείωση</button>
     <button class="btn alt sm" data-a="addDiary" data-type="Επίσκεψη στο έργο">＋ Επίσκεψη</button></div>
     ${up.length ? `<div class="group">Επερχόμενα</div>${up.map(d => diaryItem(d, p)).join('')}` : ''}
@@ -350,9 +351,8 @@ function diarySec(p) {
 function commsSec(p) {
   const list = [...p.comms].sort(byDateDesc);
   return `<div class="card" style="background:var(--leaf);border-color:#cfe0b8"><div class="small">
-    Επικόλλησε κείμενο ή βάλε στιγμιότυπα της συνομιλίας. Από Viber/Gmail/συλλογή: Κοινοποίηση → «Έργα Κήπου».
-    Με το ✦ στέλνεις όλη την επικοινωνία και τα στοιχεία στον Claude για να φτιάξει σχέδια και κείμενα.</div>
-    <div class="btns" style="margin-bottom:0"><button class="btn sm" data-a="addComm">＋ Μήνυμα</button><button class="btn alt sm" data-a="claude">✦ Στείλε στο Claude</button></div></div>
+    Στιγμιότυπα ή κείμενο από τον πελάτη. Ή από το Viber: Κοινοποίηση → «Έργα Κήπου».</div>
+    <div class="btns" style="margin-bottom:0"><button class="btn sm" data-a="quickShot">📷 Στιγμιότυπο</button><button class="btn sm" data-a="addComm">＋ Κείμενο</button><button class="btn alt sm" data-a="claude">✦ Claude</button></div></div>
     ${list.map(m => `<div class="item" data-a="editComm" data-id="${m.id}">
       <div class="row"><div class="grow"><span class="badge ${m.dir === 'Προς πελάτη' ? 'grey' : ''}">${esc(m.channel)} · ${m.dir === 'Προς πελάτη' ? '→ πελάτη' : '← πελάτη'}</span>
       <span class="mute small"> ${fmtDate(m.date)} ${esc(m.time || '')}</span></div>
@@ -449,10 +449,15 @@ function field(f, val) {
   return `<label class="f"><span>${esc(f.label)}</span>${input}</label>`;
 }
 function form({ title, fields, value = {}, onSave, onDelete, saveLabel = 'Αποθήκευση', extra = '', top = '' }) {
-  const rows = fields.map(f => Array.isArray(f) ? `<div class="two">${f.map(x => field(x, value[x.k])).join('')}</div>` : field(f, value[f.k])).join('');
+  const html = list => list.map(f => Array.isArray(f) ? `<div class="two">${f.map(x => field(x, value[x.k])).join('')}</div>` : field(f, value[f.k])).join('');
+  const isMore = f => (Array.isArray(f) ? f[0] : f).more;
+  const main = fields.filter(f => !isMore(f)), more = fields.filter(isMore);
+  const rows = html(main) + (more.length ? `<details class="more"><summary>Περισσότερα</summary>${html(more)}</details>` : '');
   openSheet(`<h2><span>${esc(title)}</span><button data-a="close">✕</button></h2><form id="frm">${top}${rows}${extra}
     <div class="formbtns">${onDelete ? '<button type="button" class="btn danger" data-a="formDelete">Διαγραφή</button>' : ''}<button class="btn">${esc(saveLabel)}</button></div></form>`);
   sheetSubmit = { fields: fields.flat(), onSave, onDelete };
+  // A new entry: start typing at once in the first text field.
+  if (!onDelete) setTimeout(() => { const f = $('#frm input:not([type=date]):not([type=time]):not([type=checkbox]), #frm textarea'); if (f && !f.value) f.focus(); }, 200);
 }
 function readForm() {
   const out = {};
@@ -467,41 +472,50 @@ function touch(p) { p.updated = new Date().toISOString(); save(); render(); }
 function confirmDel(what) { return confirm(`Να διαγραφεί ${what};`); }
 
 /* ---------- forms ---------- */
+// Fields with more: true sit under «Περισσότερα», so a quick entry needs only the first few.
 const F = {
-  info: [{ k: 'name', label: 'Όνομα έργου', ph: 'π.χ. Κήπος Παπαδόπουλου, Κηφισιά' }, [{ k: 'code', label: 'Κωδικός', ph: 'KIFISIA24' }, { k: 'area', label: 'Έκταση (m²)', type: 'decimal' }],
-    { k: 'location', label: 'Τοποθεσία' }, [{ k: 'start', label: 'Ημ. έναρξης', type: 'date' }, { k: 'nas', label: 'Φάκελος NAS', ph: 'ΕΡΓΑ/KIFISIA24' }],
-    { k: 'c_name', label: 'Πελάτης' }, [{ k: 'c_phone', label: 'Τηλέφωνο', type: 'tel' }, { k: 'c_email', label: 'Email', type: 'email' }],
-    { k: 'c_address', label: 'Διεύθυνση' }, { k: 'c_notes', label: 'Σημειώσεις πελάτη', type: 'textarea' }, { k: 'archived', label: 'Αρχειοθετημένο έργο', type: 'check' }],
-  brief: [{ k: 'wishes', label: 'Επιθυμίες', type: 'textarea' }, { k: 'uses', label: 'Χρήσεις (παιδιά, κατοικίδια, μαγείρεμα, πισίνα…)', type: 'textarea' },
-    { k: 'style', label: 'Στυλ / αναφορές', type: 'textarea' }, { k: 'care', label: 'Συντήρηση (πόσο χρόνο θέλει να διαθέτει)' }, { k: 'budget', label: 'Budget-στόχος' }],
-  site: [{ k: 'sun', label: 'Προσανατολισμός / ηλιασμός', type: 'textarea' }, { k: 'soil', label: 'Έδαφος' }, { k: 'water', label: 'Νερό (παροχή, πίεση, γεώτρηση)' },
-    { k: 'power', label: 'Ρεύμα (παροχές έξω)' }, { k: 'existing', label: 'Υπάρχουσα βλάστηση που μένει', type: 'textarea' }],
-  diary: [{ k: 'type', label: 'Τύπος', type: 'select', options: DIARY_TYPES }, { k: 'title', label: 'Τίτλος', ph: 'π.χ. Παρουσίαση προσχεδίου' },
-    [{ k: 'date', label: 'Ημερομηνία', type: 'date' }, { k: 'time', label: 'Ώρα', type: 'time' }],
-    [{ k: 'dur', label: 'Διάρκεια (λεπτά)', type: 'number', def: '60' }, { k: 'place', label: 'Τόπος' }],
-    { k: 'text', label: 'Σημειώσεις', type: 'big' }, { k: 'done', label: 'Έγινε', type: 'check' }],
-  comm: [[{ k: 'channel', label: 'Κανάλι', type: 'select', options: CHANNELS }, { k: 'dir', label: 'Κατεύθυνση', type: 'select', options: DIRS }],
-    [{ k: 'date', label: 'Ημερομηνία', type: 'date' }, { k: 'time', label: 'Ώρα', type: 'time' }],
-    { k: 'subject', label: 'Θέμα (προαιρετικό)' }, { k: 'text', label: 'Κείμενο (επικόλληση)', type: 'big' }],
-  stage: [{ k: 'state', label: 'Κατάσταση', type: 'select', options: STATES.map(s => `${s} ${STATE_NAMES[s]}`) }, { k: 'mode', label: 'Τρόπος', type: 'select', options: MODES },
-    { k: 'files', label: 'Αρχεία εξόδου', ph: 'π.χ. KIFISIA24_03_masterplan_v2.dxf' }, { k: 'note', label: 'Σημειώσεις', type: 'textarea' }],
-  plant: [[{ k: 'code', label: 'Κωδικός', ph: 'ΘΑ-01' }, { k: 'qty', label: 'Ποσότητα', type: 'decimal' }],
-    { k: 'latin', label: 'Λατινικό όνομα', list: 'libLatin' }, [{ k: 'greek', label: 'Κοινό όνομα' }, { k: 'cat', label: 'Κατηγορία', type: 'select', options: ['', ...PLANT_CATS] }],
-    [{ k: 'size', label: 'Μέγεθος / γλάστρα', ph: 'π.χ. 3lt, Ø14, 10-12cm' }, { k: 'price', label: 'Τιμή μονάδας €', type: 'money' }],
-    [{ k: 'height', label: 'Ύψος', ph: 'π.χ. 0.6-0.8m' }, { k: 'width', label: 'Πλάτος' }], { k: 'notes', label: 'Σημειώσεις', type: 'textarea' }],
-  lib: [{ k: 'latin', label: 'Λατινικό όνομα' }, [{ k: 'greek', label: 'Κοινό όνομα' }, { k: 'code', label: 'Κωδικός' }],
-    [{ k: 'cat', label: 'Κατηγορία', type: 'select', options: ['', ...PLANT_CATS] }, { k: 'size', label: 'Μέγεθος / γλάστρα' }],
-    [{ k: 'height', label: 'Ύψος ωρίμανσης' }, { k: 'width', label: 'Πλάτος ωρίμανσης' }], [{ k: 'water', label: 'Νερό' }, { k: 'sun', label: 'Έκθεση' }],
-    { k: 'price', label: 'Τιμή €', type: 'money' }, { k: 'notes', label: 'Σημειώσεις', type: 'textarea' }],
-  fin: [[{ k: 'type', label: 'Τύπος', type: 'select', options: FIN_TYPES }, { k: 'date', label: 'Ημερομηνία', type: 'date' }],
-    [{ k: 'amount', label: 'Ποσό €', type: 'money' }, { k: 'cat', label: 'Δόση / κατηγορία', type: 'select', options: ['', ...PAY_CATS, ...FIN_CATS] }],
-    { k: 'desc', label: 'Περιγραφή' }, { k: 'method', label: 'Τρόπος (μετρητά, τράπεζα…)' },
-    { k: 'planned', label: 'Δεν έχει πληρωθεί ακόμη (στο πρόγραμμα πληρωμών, η ημερομηνία είναι η προθεσμία)', type: 'check' }],
-  offer: [[{ k: 'agreed', label: 'Συμφωνημένο ποσό €', type: 'money' }, { k: 'offer', label: 'Ποσό προσφοράς €', type: 'money' }],
-    [{ k: 'offerState', label: 'Κατάσταση προσφοράς', type: 'select', options: OFFER_STATES }, { k: 'offerDate', label: 'Ημ. αποστολής', type: 'date' }],
-    { k: 'notes', label: 'Σημειώσεις (ΦΠΑ, όροι πληρωμής…)', type: 'textarea' }],
+  info: [{ k: 'name', label: 'Όνομα έργου', ph: 'π.χ. Κήπος Παπαδόπουλου' }, { k: 'c_name', label: 'Πελάτης' },
+    [{ k: 'c_phone', label: 'Τηλέφωνο', type: 'tel' }, { k: 'location', label: 'Περιοχή' }],
+    [{ k: 'code', label: 'Κωδικός', ph: 'αυτόματα', more: true }, { k: 'area', label: 'Έκταση (m²)', type: 'decimal', more: true }],
+    { k: 'c_email', label: 'Email', type: 'email', more: true }, { k: 'c_address', label: 'Διεύθυνση', more: true },
+    [{ k: 'start', label: 'Ημ. έναρξης', type: 'date', more: true }, { k: 'nas', label: 'Φάκελος NAS', ph: 'ΕΡΓΑ/…', more: true }],
+    { k: 'c_notes', label: 'Σημειώσεις πελάτη', type: 'textarea', more: true }, { k: 'archived', label: 'Αρχειοθετημένο έργο', type: 'check', more: true }],
+  brief: [{ k: 'wishes', label: 'Επιθυμίες', type: 'textarea' }, { k: 'budget', label: 'Budget-στόχος' },
+    { k: 'uses', label: 'Χρήσεις (παιδιά, κατοικίδια, πισίνα…)', type: 'textarea', more: true },
+    { k: 'style', label: 'Στυλ / αναφορές', type: 'textarea', more: true }, { k: 'care', label: 'Συντήρηση (πόσο χρόνο θέλει)', more: true }],
+  site: [{ k: 'sun', label: 'Προσανατολισμός / ηλιασμός' }, { k: 'water', label: 'Νερό (παροχή, πίεση, γεώτρηση)' },
+    { k: 'soil', label: 'Έδαφος', more: true }, { k: 'power', label: 'Ρεύμα (παροχές έξω)', more: true },
+    { k: 'existing', label: 'Υπάρχουσα βλάστηση που μένει', type: 'textarea', more: true }],
+  diary: [{ k: 'title', label: 'Τι', ph: 'π.χ. Παρουσίαση προσχεδίου' }, [{ k: 'date', label: 'Ημερομηνία', type: 'date' }, { k: 'time', label: 'Ώρα', type: 'time' }],
+    { k: 'text', label: 'Σημειώσεις', type: 'textarea', more: true }, { k: 'type', label: 'Τύπος', type: 'select', options: DIARY_TYPES, more: true },
+    [{ k: 'dur', label: 'Διάρκεια (λεπτά)', type: 'number', def: '60', more: true }, { k: 'place', label: 'Τόπος', more: true }],
+    { k: 'done', label: 'Έγινε', type: 'check', more: true }],
+  comm: [{ k: 'text', label: 'Μήνυμα (επικόλληση)', type: 'big' }, { k: 'channel', label: 'Από', type: 'select', options: CHANNELS },
+    { k: 'dir', label: 'Κατεύθυνση', type: 'select', options: DIRS, more: true },
+    [{ k: 'date', label: 'Ημερομηνία', type: 'date', more: true }, { k: 'time', label: 'Ώρα', type: 'time', more: true }],
+    { k: 'subject', label: 'Θέμα', more: true }],
+  stage: [{ k: 'state', label: 'Κατάσταση', type: 'select', options: STATES.map(s => `${s} ${STATE_NAMES[s]}`) },
+    { k: 'note', label: 'Σημειώσεις', type: 'textarea' }, { k: 'files', label: 'Αρχεία εξόδου', more: true },
+    { k: 'mode', label: 'Τρόπος', type: 'select', options: MODES, more: true }],
+  plant: [{ k: 'latin', label: 'Φυτό (λατινικό ή από τη λίστα)', list: 'libLatin' }, [{ k: 'qty', label: 'Ποσότητα', type: 'decimal' }, { k: 'size', label: 'Μέγεθος', ph: 'π.χ. 3lt' }],
+    [{ k: 'greek', label: 'Κοινό όνομα', more: true }, { k: 'code', label: 'Κωδικός', ph: 'ΘΑ-01', more: true }],
+    [{ k: 'price', label: 'Τιμή μονάδας €', type: 'money', more: true }, { k: 'cat', label: 'Κατηγορία', type: 'select', options: ['', ...PLANT_CATS], more: true }],
+    [{ k: 'height', label: 'Ύψος', more: true }, { k: 'width', label: 'Πλάτος', more: true }], { k: 'notes', label: 'Σημειώσεις', type: 'textarea', more: true }],
+  lib: [{ k: 'latin', label: 'Λατινικό όνομα' }, [{ k: 'greek', label: 'Κοινό όνομα' }, { k: 'size', label: 'Μέγεθος' }],
+    [{ k: 'code', label: 'Κωδικός', more: true }, { k: 'cat', label: 'Κατηγορία', type: 'select', options: ['', ...PLANT_CATS], more: true }],
+    [{ k: 'height', label: 'Ύψος ωρίμανσης', more: true }, { k: 'width', label: 'Πλάτος ωρίμανσης', more: true }],
+    [{ k: 'water', label: 'Νερό', more: true }, { k: 'sun', label: 'Έκθεση', more: true }],
+    { k: 'price', label: 'Τιμή €', type: 'money', more: true }, { k: 'notes', label: 'Σημειώσεις', type: 'textarea', more: true }],
+  fin: [{ k: 'amount', label: 'Ποσό €', type: 'money' }, [{ k: 'cat', label: 'Δόση / κατηγορία', type: 'select', options: ['', ...PAY_CATS, ...FIN_CATS] }, { k: 'date', label: 'Ημερομηνία', type: 'date' }],
+    { k: 'desc', label: 'Περιγραφή', more: true }, [{ k: 'type', label: 'Τύπος', type: 'select', options: FIN_TYPES, more: true }, { k: 'method', label: 'Τρόπος', ph: 'μετρητά, τράπεζα…', more: true }],
+    { k: 'planned', label: 'Δεν πληρώθηκε ακόμη (πρόγραμμα πληρωμών)', type: 'check', more: true }],
+  offer: [{ k: 'agreed', label: 'Συμφωνημένο ποσό €', type: 'money' }, [{ k: 'offer', label: 'Ποσό προσφοράς €', type: 'money' }, { k: 'offerState', label: 'Προσφορά', type: 'select', options: OFFER_STATES }],
+    { k: 'offerDate', label: 'Ημ. αποστολής', type: 'date', more: true }, { k: 'notes', label: 'Σημειώσεις (ΦΠΑ, όροι πληρωμής…)', type: 'textarea', more: true }],
 };
-function libDatalist() { return `<datalist id="libLatin">${db.library.map(x => `<option value="${esc(x.latin)}">${esc(x.greek || '')}</option>`).join('')}</datalist>`; }
+function libDatalist() {
+  return `<datalist id="libLatin">${db.library.map(x => `<option value="${esc(x.latin)}">${esc(x.greek || '')}</option>`
+    + (x.greek ? `<option value="${esc(x.greek)}">${esc(x.latin)}</option>` : '')).join('')}</datalist>`;
+}
 
 function editInfo(p, isNew) {
   const v = { ...p, ...Object.fromEntries(Object.entries(p.client).map(([k, x]) => ['c_' + k, x])) };
@@ -527,7 +541,10 @@ function editList(p, listName, fields, item, title, defaults) {
     onDelete: isNew ? null : () => { if (!confirmDel('η εγγραφή')) return false; p[listName] = p[listName].filter(x => x !== item); } });
   if (listName === 'plants') {
     $('#frm [name=latin]').addEventListener('change', e => {
-      const L = db.library.find(x => x.latin === e.target.value); if (!L) return;
+      const v = e.target.value.trim().toLowerCase();
+      const L = db.library.find(x => (x.latin || '').toLowerCase() === v || (x.greek || '').toLowerCase() === v); if (!L) return;
+      e.target.value = L.latin;
+      const g = $('#frm [name=greek]'); if (g && !g.value) g.value = L.greek || '';
       for (const k of ['greek', 'cat', 'size', 'height', 'width', 'price', 'code']) {
         const el = $(`#frm [name=${k}]`); if (el && !el.value && L[k]) el.value = L[k];
       }
@@ -939,6 +956,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'newTodo') { e.preventDefault(); act('addTodo'); }
   if (e.target.id === 'newDecision') { e.preventDefault(); act('addDecision'); }
+  if (e.target.id === 'quickNote') { e.preventDefault(); act('quickNote'); }
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
@@ -1100,6 +1118,16 @@ function act(a, ds = {}) {
       $('#frm [name=type]').addEventListener('change', sync); sync();
       break;
     }
+    case 'quickNote': { const i = $('#quickNote'); if (!i.value.trim()) return;
+      p.diary.push({ id: uid(), type: 'Σημείωση', title: i.value.trim(), date: today(), time: nowTime() }); touch(p); break; }
+    case 'quickShot': (async () => {
+      const files = await pickFiles({ accept: 'image/*', multiple: true }); if (!files.length) return;
+      const images = [];
+      for (const f of files) { const id = uid(); await putPhoto(id, await shrinkImage(f, 2000)); images.push(id); }
+      const last = [...p.comms].sort(byDateDesc)[0];
+      p.comms.push({ id: uid(), channel: last ? last.channel : 'Viber', dir: 'Από πελάτη', date: today(), time: nowTime(), text: '', images });
+      touch(p); toast('Το στιγμιότυπο μπήκε στην επικοινωνία');
+    })(); break;
     case 'fromContacts': NATIVE.loadContacts(db.settings.contactGroup || 'Πελάτες'); break;
     case 'paidFin': { const i = find(p.finance.items); i.planned = false; i.date = today(); touch(p); toast(`${i.cat || 'Δόση'}: πληρώθηκε`); break; }
     case 'editOffer': form({ title: 'Προσφορά & ποσό', fields: F.offer, value: p.finance, onSave: d => { Object.assign(p.finance, d); } }); break;

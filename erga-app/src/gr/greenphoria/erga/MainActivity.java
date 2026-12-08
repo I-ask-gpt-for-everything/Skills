@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setAllowFileAccess(true);
-        s.setTextZoom(100);
+        // No setTextZoom: the page follows the phone's own font size setting.
 
         // Android 15 draws apps edge to edge, under the status bar, the navigation bar
         // and the keyboard. Two coloured spacers keep the page between them.
