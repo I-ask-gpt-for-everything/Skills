@@ -1,6 +1,13 @@
 package gr.greenphoria.erga;
 
 import android.Manifest;
+import android.location.Address;
+import android.location.Geocoder;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.pm.PackageManager;
@@ -59,6 +66,9 @@ public class MainActivity extends Activity {
     private String contactsGroup;
     private final ArrayList<Uri> outgoing = new ArrayList<>();
     private static final int REQ_CONTACTS = 3;
+    private static final int REQ_LOCATION = 4;
+    private boolean locationSent;
+    private int locationReq;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -230,6 +240,76 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* ---------- θέση (για τη διεύθυνση του έργου) ---------- */
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @SuppressWarnings({"MissingPermission", "deprecation"})
+    private void fetchLocation() {
+        locationSent = false;
+        final int my = ++locationReq;
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) { sendLocation(null, "off"); return; }
+        Location last = null;
+        for (String pr : lm.getProviders(true)) {
+            try {
+                Location l = lm.getLastKnownLocation(pr);
+                if (l != null && (last == null || l.getTime() > last.getTime())) last = l;
+            } catch (SecurityException e) { /* no permission for this provider */ }
+        }
+        final Location fallback = last;
+        // A fix from the last two minutes is good enough and answers at once.
+        if (last != null && System.currentTimeMillis() - last.getTime() < 120000) { sendLocation(last, null); return; }
+        String prov = lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER
+            : lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER : null;
+        if (prov == null) { sendLocation(fallback, fallback == null ? "off" : null); return; }
+        Handler h = new Handler(Looper.getMainLooper());
+        LocationListener ll = new LocationListener() {
+            @Override public void onLocationChanged(Location l) { if (my == locationReq) sendLocation(l, null); }
+            @Override public void onStatusChanged(String p, int st, Bundle b) { }
+            @Override public void onProviderEnabled(String p) { }
+            @Override public void onProviderDisabled(String p) { }
+        };
+        h.postDelayed(() -> { lm.removeUpdates(ll); if (my == locationReq) sendLocation(fallback, fallback == null ? "timeout" : null); }, 25000);
+        try {
+            lm.requestSingleUpdate(prov, ll, Looper.getMainLooper());
+        } catch (SecurityException | IllegalArgumentException e) {
+            sendLocation(fallback, fallback == null ? "off" : null);
+        }
+    }
+
+    private synchronized void sendLocation(Location l, String error) {
+        if (locationSent) return;
+        locationSent = true;
+        if (l == null) {
+            web.post(() -> web.evaluateJavascript("window.onLocation && window.onLocation({error:'" + error + "'})", null));
+            return;
+        }
+        final double lat = l.getLatitude(), lng = l.getLongitude();
+        new Thread(() -> {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("lat", lat); o.put("lng", lng); o.put("acc", l.getAccuracy());
+                // Street address when the phone can look it up (needs internet); the coordinates work without it.
+                if (Geocoder.isPresent()) {
+                    @SuppressWarnings("deprecation")
+                    java.util.List<Address> a = new Geocoder(this, new java.util.Locale("el", "GR")).getFromLocation(lat, lng, 1);
+                    if (a != null && !a.isEmpty()) {
+                        Address ad = a.get(0);
+                        String street = ad.getThoroughfare() == null ? "" : ad.getThoroughfare() + (ad.getSubThoroughfare() == null ? "" : " " + ad.getSubThoroughfare());
+                        String area = ad.getLocality() != null ? ad.getLocality() : ad.getSubAdminArea() != null ? ad.getSubAdminArea() : "";
+                        o.put("street", street); o.put("area", area);
+                        o.put("line", ad.getMaxAddressLineIndex() >= 0 ? ad.getAddressLine(0) : "");
+                    }
+                }
+            } catch (Exception e) { /* coordinates only */ }
+            String js = "window.onLocation && window.onLocation(" + o + ")";
+            web.post(() -> web.evaluateJavascript(js, null));
+        }).start();
+    }
+
     private void toast(String m) {
         Toast.makeText(this, m, Toast.LENGTH_SHORT).show();
     }
@@ -267,6 +347,12 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        if (req == REQ_LOCATION) {
+            boolean ok = false;
+            for (int r : results) ok |= r == PackageManager.PERMISSION_GRANTED;
+            if (ok) fetchLocation(); else sendLocation(null, "denied");
+            return;
+        }
         if (req != REQ_CONTACTS) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             new Thread(() -> deliverContacts(contactsGroup)).start();
@@ -375,6 +461,18 @@ public class MainActivity extends Activity {
                 return;
             }
             new Thread(() -> deliverContacts(group)).start();
+        }
+
+        /** Where the phone is now. Answers via window.onLocation({lat, lng, street, area, line} or {error}). */
+        @JavascriptInterface
+        public void getLocation() {
+            runOnUiThread(() -> {
+                if (!hasLocationPermission()) {
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+                    return;
+                }
+                fetchLocation();
+            });
         }
 
         /** Outgoing share with pictures: start, add each picture, then send. */
