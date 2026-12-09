@@ -1,5 +1,5 @@
 'use strict';
-/* Έργα Κήπου: ημερολόγιο έργων για το κινητό. Όλα μένουν στη συσκευή:
+/* Έργα (κήποι και φυτοδοχεία Konipot): ημερολόγιο έργων για το κινητό. Όλα μένουν στη συσκευή:
    τα κείμενα στο localStorage, οι φωτογραφίες στο IndexedDB. */
 
 const NATIVE = window.Android || null;
@@ -31,6 +31,16 @@ const QTY_PRESETS = [
   { name: 'Μπορντούρα', cat: 'Άλλα υλικά', unit: 'm' },
 ];
 const QTY_UNITS = ['m²', 'm', 'τεμ.'];
+// Φυτοδοχεία Konipot, από το φύλλο «ΠΑΡΑΓΓΕΛΙΑ / ΤΕΧΝΙΚΕΣ ΠΡ. / ΠΡΟΣΦΟΡΑ» του χρήστη (καρτέλα ΔΕΔΟΜΕΝΑ).
+const POT_FORMS = ['Ζαρντινιέρα', 'Γλάστρα', 'Στήλη'];
+const POT_SERIES = {
+  PREMIUM: { pal: 'Novamix', tex: ['Λεία'], cost: 100 },
+  NATURAL: { pal: 'Φυσικές βαφές', tex: ['Λεία'], cost: 90 },
+  ESSENTIAL: { pal: 'ISOMAT', tex: ['Λεία', 'Πωρόλιθος', 'Γραμμική'], cost: 80 },
+  'ΒΟΤΣΑΛΑΚΙ': { pal: 'ISOMAT', tex: ['Βοτσαλάκι'], cost: 80 },
+};
+const POT_STATES = ['Προσφορά', 'Παραγγελία', 'Σε παραγωγή', 'Έτοιμη', 'Παραδόθηκε', 'Ακυρώθηκε'];
+const KINDS = { garden: ['🌿', 'Κήποι'], pot: ['🪴', 'Φυτοδοχεία'] };
 const PAY_CATS = ['Προκαταβολή', '1η δόση', '2η δόση', '3η δόση', '4η δόση', '5η δόση', 'Εξόφληση', 'Επιπλέον εργασίες', 'Άλλο'];
 const OFFER_STATES = ['Δεν στάλθηκε', 'Στάλθηκε', 'Εγκρίθηκε', 'Απορρίφθηκε'];
 const PHOTO_CATS = ['Πεδίο', 'Σχέδιο', 'Πριν', 'Κατά τη διάρκεια', 'Μετά', 'Φυτό', 'Έγγραφο'];
@@ -118,6 +128,8 @@ function fixProject(p) {
   while (p.stages.length < STAGES.length) p.stages.push({ state: '⬜', mode: STAGES[p.stages.length][1], files: '', note: '' });
   for (const k of ['diary', 'comms', 'plants', 'photos', 'todos', 'decisions', 'subs', 'quants']) p[k] ||= [];
   p.finance.lines ||= [];
+  p.kind ||= 'garden'; p.pots ||= []; p.potState ||= 'Προσφορά';
+  p.potSpec ||= { series: 'NATURAL', tex: 'Λεία', color: '', feet: true, drain: true };
   // 1.7: η τιμή του υποέργου πάει στην προσφορά (Οικονομικά).
   for (const x of p.subs) if (x.price !== undefined) {
     if (num(x.price) && !p.finance.lines.some(l => l.sid === x.id)) p.finance.lines.push({ id: uid(), sid: x.id, amount: x.price });
@@ -137,7 +149,115 @@ function finance(p) {
   const agreed = num(f.agreed) || (f.offerState === 'Εγκρίθηκε' ? offer : 0);
   return { offer, agreed, inc, exp, plannedInc, due: agreed - inc, profit: (agreed || inc) - exp };
 }
-function offerTotal(p) { return (p.finance.lines ||= []).reduce((s, l) => s + num(l.amount), 0) || num(p.finance.offer); }
+function offerTotal(p) {
+  if (p.kind === 'pot') return num(p.finance.offer) || potPrice(p).retail;
+  return (p.finance.lines ||= []).reduce((s, l) => s + num(l.amount), 0) || num(p.finance.offer);
+}
+
+/* ---------- φυτοδοχεία (Konipot) ---------- */
+// Διαστάσεις σε εκ. Επιφάνεια όπως στο φύλλο: 4 πλευρές + πάτος, 2(Μ+Π)·Υ + Μ·Π. Όγκος Μ·Π·Υ σε λίτρα.
+function potCalc(x) {
+  const L = num(x.L) / 100, W = (num(x.W) || num(x.L)) / 100, H = num(x.H) / 100, q = num(x.qty) || 1;
+  return { q, m2: (2 * (L + W) * H + L * W) * q, lt: L * W * H * 1000 * q };
+}
+function potTotals(p) {
+  return p.pots.reduce((t, x) => { const c = potCalc(x); t.q += c.q; t.m2 += c.m2; t.lt += c.lt; return t; }, { q: 0, m2: 0, lt: 0 });
+}
+function potCosts() {
+  const c = db.settings.potCost ||= {};
+  for (const [k, v] of Object.entries(POT_SERIES)) if (c[k] === undefined) c[k] = String(v.cost);
+  c.coef ??= '4'; c.vat ??= '24';
+  return c;
+}
+function potPrice(p) {
+  const c = potCosts();
+  const lines = p.pots.map(x => { const k = potCalc(x), cost = k.m2 * num(c[x.series]); return { x, m2: k.m2, cost, retail: cost * num(c.coef) }; });
+  const cost = lines.reduce((s, l) => s + l.cost, 0), retail = lines.reduce((s, l) => s + l.retail, 0);
+  return { lines, cost, retail, net: retail / (1 + num(c.vat) / 100) };
+}
+function potDims(x) { return [x.L, x.W || x.L, x.H].map(v => v || '?').join('×'); }
+function potSpecText(x) {
+  return [x.series, x.tex, x.color, x.feet ? 'ποδαράκια' : 'χωρίς ποδαράκια', x.drain ? 'αποχέτευση' : 'χωρίς αποχέτευση'].filter(Boolean).join(' · ');
+}
+function potSummary(p) {
+  const t = potTotals(p);
+  return t.q ? `${fmtN(t.q, 0)} τεμ. · ${fmtN(t.m2)} m² · ${fmtN(t.lt, 0)} lt` : '';
+}
+function potsSec(p) {
+  const sp = p.potSpec, t = potTotals(p);
+  return `<div class="card"><h3><span class="sp">⚙️ Γενικές προδιαγραφές</span><button class="act" data-a="editPotSpec">✎</button></h3>
+    <div>${esc(potSpecText(sp)) || '—'}</div><div class="mute small">${esc(POT_SERIES[sp.series]?.pal || '')}</div></div>
+    <div class="btns"><button class="btn sm" data-a="addPot">＋ Φυτοδοχείο</button></div>
+    ${p.pots.map((x, i) => { const c = potCalc(x); return `<div class="item" data-a="editPot" data-id="${x.id}">
+      <div class="row wrap"><div class="grow" style="font-weight:600">${i + 1}. ${esc(x.form)} ${esc(potDims(x))}</div><div class="t">× ${esc(x.qty || '1')}</div></div>
+      <div class="mute small">${esc(potSpecText(x))}</div>
+      ${x.notes ? `<div class="mute small" style="white-space:pre-wrap">${esc(x.notes)}</div>` : ''}
+      <div style="margin-top:4px">${fmtN(c.m2)} m² · ${fmtN(c.lt, 0)} lt</div></div>`; }).join('')
+    || '<div class="empty">Γράψε τα φυτοδοχεία της παραγγελίας: είδος, διαστάσεις σε εκ., τεμάχια.</div>'}
+    ${t.q ? `<div class="qtot"><b>${fmtN(t.q, 0)} τεμ.</b><span><b>${fmtN(t.m2)} m²</b> επιφάνεια</span><span><b>${fmtN(t.lt, 0)} lt</b> όγκος (χώμα)</span></div>` : ''}`;
+}
+function potForm(p, x) {
+  const isNew = !x, sp = p.potSpec;
+  x ||= { id: uid(), form: (p.pots[p.pots.length - 1] || {}).form || 'Ζαρντινιέρα', qty: '1', series: sp.series, tex: sp.tex, color: sp.color, feet: sp.feet, drain: sp.drain };
+  form({ title: isNew ? 'Νέο φυτοδοχείο' : `${x.form} ${potDims(x)}`,
+    fields: [{ k: 'form', label: 'Είδος', type: 'select', options: POT_FORMS },
+      [{ k: 'L', label: 'Μήκος (εκ.)', type: 'decimal' }, { k: 'W', label: 'Πλάτος (εκ.)', type: 'decimal' }],
+      [{ k: 'H', label: 'Ύψος (εκ.)', type: 'decimal' }, { k: 'qty', label: 'Τεμάχια', type: 'decimal' }],
+      [{ k: 'series', label: 'Σειρά', type: 'select', options: Object.keys(POT_SERIES), more: true }, { k: 'tex', label: 'Υφή', type: 'select', options: POT_SERIES[x.series]?.tex || ['Λεία'], more: true }],
+      { k: 'color', label: 'Χρώμα / RAL', more: true },
+      { k: 'feet', label: 'Ποδαράκια', type: 'check', more: true }, { k: 'drain', label: 'Αποχέτευση', type: 'check', more: true },
+      { k: 'notes', label: 'Σημειώσεις (π.χ. γωνιακή, 2ο σκέλος)', type: 'textarea', more: true }],
+    value: x, extra: `<div class="mute small">Γλάστρα (κύβος): αν δεν γράψεις πλάτος, παίρνει το μήκος.</div>`,
+    onSave: d => {
+      if (!num(d.L) || !num(d.H)) { alert('Γράψε τουλάχιστον μήκος και ύψος.'); return false; }
+      Object.assign(x, d); if (isNew) p.pots.push(x);
+    },
+    onDelete: isNew ? null : () => { if (!confirmDel('το φυτοδοχείο')) return false; p.pots = p.pots.filter(y => y !== x); } });
+  seriesSync();
+  if (isNew) setTimeout(() => $('#frm [name=L]')?.focus(), 200);
+}
+// Η υφή ακολουθεί τη σειρά (ESSENTIAL: λεία, πωρόλιθος, γραμμική· ΒΟΤΣΑΛΑΚΙ: βοτσαλάκι).
+function seriesSync() {
+  const s = $('#frm [name=series]'), t = $('#frm [name=tex]'); if (!s || !t) return;
+  s.addEventListener('change', () => {
+    const opts = POT_SERIES[s.value]?.tex || ['Λεία'], v = t.value;
+    t.innerHTML = opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('');
+  });
+}
+function potSpecForm(p) {
+  const sp = p.potSpec;
+  form({ title: 'Γενικές προδιαγραφές',
+    fields: [[{ k: 'series', label: 'Σειρά', type: 'select', options: Object.keys(POT_SERIES) }, { k: 'tex', label: 'Υφή', type: 'select', options: POT_SERIES[sp.series]?.tex || ['Λεία'] }],
+      { k: 'color', label: 'Χρώμα / RAL', ph: 'π.χ. Ε1' }, { k: 'feet', label: 'Ποδαράκια', type: 'check' }, { k: 'drain', label: 'Αποχέτευση', type: 'check' }],
+    value: sp, extra: `<div class="mute small">Ισχύουν για τα νέα φυτοδοχεία. Αν αλλάξεις κάτι, ρωτάω αν θα αλλάξει και στα ήδη γραμμένα.</div>`,
+    onSave: d => {
+      const changed = Object.keys(d).filter(k => d[k] !== sp[k]);
+      if (changed.length && p.pots.length && confirm('Να αλλάξουν αυτά και στα φυτοδοχεία που ήδη γράφτηκαν;'))
+        p.pots.forEach(x => changed.forEach(k => { x[k] = d[k]; }));
+      Object.assign(sp, d);
+    } });
+  seriesSync();
+}
+function potMarkdown(p, opts = {}) {
+  const sp = p.potSpec, L = [`# ΠΑΡΑΓΓΕΛΙΑ ΦΥΤΟΔΟΧΕΙΩΝ: ${p.name || ''} / ${p.code || ''}`, ''];
+  const line = (k, v) => v && L.push(`- **${k}:** ${v}`);
+  line('Πελάτης', p.client.name); line('Τηλέφωνο', p.client.phone); line('Email', p.client.email); line('Διεύθυνση', p.client.address || p.location);
+  line('Ημερομηνία', p.start); line('Παράδοση', p.due); line('Κατάσταση', p.potState);
+  line('Γενικές προδιαγραφές', potSpecText(sp) + (POT_SERIES[sp.series] ? ` (χρωματολόγιο ${POT_SERIES[sp.series].pal})` : ''));
+  L.push('', '## Φυτοδοχεία', '| Α/Α | Είδος | Μ×Π×Υ (εκ.) | Τεμ. | Σειρά | Υφή | Χρώμα | Ποδαράκια | Αποχέτευση | m² | lt | Σημειώσεις |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
+  p.pots.forEach((x, i) => { const c = potCalc(x); L.push(`| ${[i + 1, x.form, potDims(x), x.qty || 1, x.series, x.tex, x.color, x.feet ? 'Ναι' : 'Όχι', x.drain ? 'Ναι' : 'Όχι', fmtN(c.m2), fmtN(c.lt, 0), (x.notes || '').replace(/\n/g, ' ')].map(v => String(v ?? '').replace(/\|/g, '/')).join(' | ')} |`); });
+  L.push(`**Σύνολο: ${potSummary(p)}**`);
+  if (opts.finance !== false) {
+    const pr = potPrice(p), f = finance(p);
+    L.push('', '## Οικονομικά', `- Κόστος παραγωγής: ${fmtN(pr.cost)} € · Λιανική με ΦΠΑ (υπολογισμός): ${fmtN(pr.retail)} €`,
+      `- Προσφορά: ${f.offer || ''} € (${p.finance.offerState || 'Δεν στάλθηκε'}) · Εισπράχθηκαν: ${f.inc} € · Υπόλοιπο: ${f.due} €`);
+  }
+  if (opts.comms !== false && p.comms.length) {
+    L.push('', '## Επικοινωνία με τον πελάτη');
+    [...p.comms].sort(byDateAsc).forEach(m => L.push('', `### ${m.date} ${m.time || ''} · ${m.channel} · ${m.dir}`, '', m.text));
+  }
+  return L.join('\n') + '\n';
+}
 
 /* ---------- ποσότητες (επιμετρήσεις) ---------- */
 // «Διάδρομοι 16τρ x 70εκ», «Πλατεία 4x4», «3+4,5 x 0,7»: μέτρα (εκ/cm → /100, mm → /1000).
@@ -284,7 +404,7 @@ function saveFile(name, mime, text) {
 
 /* ---------- navigation ---------- */
 let stack = [{ view: 'home', tab: 'projects' }];
-let ui = { q: '', libq: '', calAll: false, archive: false, openMsg: new Set() };
+let ui = { kind: 'garden', q: '', libq: '', calAll: false, archive: false, openMsg: new Set() };
 const cur = () => stack[stack.length - 1];
 function go(v) { stack.push(v); render(true); }
 function replace(v) { stack[stack.length - 1] = v; render(true); }
@@ -312,8 +432,12 @@ function render(scrollTop) {
 function homeView(v) {
   const tabs = [['projects', '🌿', 'Έργα'], ['calendar', '📅', 'Ραντεβού'], ['library', '🌱', 'Φυτολόγιο'], ['settings', '⚙️', 'Δεδομένα']];
   const body = { projects: projectsTab, calendar: calendarTab, library: libraryTab, settings: settingsTab }[v.tab]();
-  const title = { projects: 'Έργα Κήπου', calendar: 'Ραντεβού', library: 'Φυτολόγιο', settings: 'Δεδομένα & ρυθμίσεις' }[v.tab];
-  return `<header class="top"><h1>${title}<small>${esc(db.settings.studio || '')}</small></h1></header>
+  const title = { calendar: 'Ραντεβού', library: 'Φυτολόγιο', settings: 'Δεδομένα & ρυθμίσεις' }[v.tab];
+  const kindN = k => db.projects.filter(p => p.kind === k && !p.archived).length;
+  const head = v.tab === 'projects'
+    ? `<div class="seg">${Object.entries(KINDS).map(([k, [i, l]]) => `<button class="${ui.kind === k ? 'on' : ''}" data-a="kind" data-k="${k}">${l}<span>${kindN(k) || ''}</span></button>`).join('')}</div>`
+    : `<h1>${title}<small>${esc(db.settings.studio || '')}</small></h1>`;
+  return `<header class="top">${head}</header>
   <main>${body}</main>
   ${v.tab === 'projects' && !ui.archive ? '<button class="fab" data-a="newProject" aria-label="Νέο"></button>' : ''}
   ${v.tab === 'library' ? '<button class="fab" data-a="editLib" aria-label="Νέο"></button>' : ''}
@@ -322,12 +446,14 @@ function homeView(v) {
 
 function projectsTab() {
   const q = ui.q.toLowerCase();
-  const inArchive = db.projects.filter(p => p.archived).length;
-  const list = db.projects.filter(p => !!p.archived === ui.archive)
+  const mine = db.projects.filter(p => p.kind === ui.kind);
+  const inArchive = mine.filter(p => p.archived).length;
+  const list = mine.filter(p => !!p.archived === ui.archive)
     .filter(p => !q || plain([p.name, p.code, p.client.name, p.location].join(' ')).includes(plain(q)))
     .sort((a, b) => (a.client.surname || a.name).localeCompare(b.client.surname || b.name, 'el', { sensitivity: 'base' })
       || (a.location || '').localeCompare(b.location || '', 'el'));
   const items = list.map(p => {
+    if (p.kind === 'pot') return potItem(p);
     const si = currentStage(p), na = nextAppointment(p);
     const open = p.todos.filter(t => !t.done).length;
     return `<div class="item" data-a="open" data-id="${p.id}">
@@ -344,9 +470,24 @@ function projectsTab() {
     : inArchive ? `<button class="btn alt sm" data-a="archive" data-v="1">🗄 Αρχείο (${inArchive})</button>` : '';
   return `<input class="search" placeholder="Αναζήτηση πελάτη, περιοχής…" value="${esc(ui.q)}" data-in="q">
     ${ui.archive ? '<div class="group">Αρχείο · ολοκληρωμένα έργα</div>' : ''}
-    ${items || (ui.archive ? '<div class="empty">Το αρχείο είναι άδειο.</div>' : '') || `<div class="empty">Δεν υπάρχουν έργα ακόμη.<br><br><button class="btn" data-a="newProject">＋ Νέο έργο</button><br><br>
-    <button class="btn alt sm" data-a="importMd">Εισαγωγή ΕΡΓΟ.md από το NAS</button></div>`}
+    ${items || (ui.archive ? '<div class="empty">Το αρχείο είναι άδειο.</div>' : '') || (ui.kind === 'pot'
+      ? `<div class="empty">Καμία παραγγελία φυτοδοχείων.<br><br><button class="btn" data-a="newProject">＋ Νέα παραγγελία</button></div>`
+      : `<div class="empty">Δεν υπάρχουν έργα ακόμη.<br><br><button class="btn" data-a="newProject">＋ Νέο έργο</button><br><br>
+    <button class="btn alt sm" data-a="importMd">Εισαγωγή ΕΡΓΟ.md από το NAS</button></div>`)}
     <div class="btns" style="justify-content:center;margin-top:16px">${archBtn}</div>`;
+}
+
+function potBadge(st) {
+  const cls = st === 'Ακυρώθηκε' ? 'grey' : st === 'Προσφορά' ? 'warn' : '';
+  return `<span class="badge ${cls}">${esc(st)}</span>`;
+}
+function potItem(p) {
+  const na = nextAppointment(p);
+  return `<div class="item" data-a="open" data-id="${p.id}">
+    <div class="t">${esc(p.name)}</div>
+    <div class="mute" style="overflow-wrap:anywhere">${esc([p.code, p.client.first, p.client.phone].filter(Boolean).join(' · '))}</div>
+    <div style="margin-top:6px">${p.archived ? '<span class="badge grey">αρχείο</span>' : potBadge(p.potState)}</div>
+    <div class="mute small" style="margin-top:4px">${[potSummary(p), p.due ? `🚚 ${fmtDate(p.due)}` : '', na ? `📅 ${fmtDate(na.date)} ${esc(na.time || '')}` : ''].filter(Boolean).join(' &nbsp; ')}</div></div>`;
 }
 
 function allAppointments() {
@@ -386,6 +527,8 @@ function settingsTab() {
   const n = db.projects.length, used = Math.round((localStorage.getItem(KEY) || '').length / 1024);
   return `<div class="card" data-a="partners"><h3><span class="sp">👷 Συνεργάτες</span><span class="badge">${db.partners.length}</span></h3>
     <div class="mute">Μαραγκοί, σιδεράδες, μάρμαρα… Για τις προσφορές των υποέργων.</div></div>
+  <div class="card" data-a="editPotCost"><h3><span class="sp">🪴 Konipot: κόστος παραγωγής</span><span class="act">✎</span></h3>
+    <div class="mute">${Object.keys(POT_SERIES).map(k => `${esc(k)} ${esc(potCosts()[k])} €/m²`).join(' · ')}<br>συντελεστής λιανικής ${esc(potCosts().coef)} · ΦΠΑ ${esc(potCosts().vat)}%</div></div>
   <div class="card"><h3>Γραφείο</h3>
     <div class="kv"><dt>Όνομα στα PDF</dt><dd>${esc(db.settings.studio || '—')}</dd>
     <dt>Στοιχεία επικοινωνίας</dt><dd>${esc(db.settings.contact || '—')}</dd>
@@ -402,30 +545,34 @@ function settingsTab() {
     <div class="btns"><button class="btn alt sm" data-a="importMd">⬆ Εισαγωγή ΕΡΓΟ.md</button></div></div>
   <div class="card"><h3>Πώς δουλεύει με τον Claude</h3><div class="mute">
     1. Στο έργο, ✦ → «Στείλε στο Claude». Γράφεις τι θέλεις (π.χ. «φτιάξε προσχέδιο») και επιλέγεις την εφαρμογή Claude. Πάνε μαζί τα στιγμιότυπα και το γενικό σχέδιο.<br>
-    2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα Κήπου» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
+    2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα Κήπου 1.7</div>`;
+  <div class="mute small" style="text-align:center">Έργα 1.8</div>`;
 }
 
 /* ---------- project ---------- */
 const SECTIONS = [['info', 'Στοιχεία'], ['quants', 'Ποσότητες'], ['plants', 'Φυτά'], ['subs', 'Υποέργα'], ['diary', 'Ημερολόγιο'],
   ['comms', 'Επικοινωνία'], ['photos', 'Φωτογραφίες'], ['todos', 'Εκκρεμότητες'], ['finance', 'Οικονομικά'], ['stages', 'Στάδια']];
 
+const POT_SECTIONS = [['info', 'Στοιχεία'], ['pots', 'Φυτοδοχεία'], ['diary', 'Ημερολόγιο'], ['comms', 'Επικοινωνία'],
+  ['photos', 'Φωτογραφίες'], ['finance', 'Οικονομικά']];
+
 function projectView(v) {
   const p = proj(v.id);
   if (!p) { stack.pop(); return homeView(cur()); }
   const sec = v.sec || 'info';
-  const body = { info: infoSec, quants: quantsSec, subs: subsSec, diary: diarySec, comms: commsSec, stages: stagesSec, plants: plantsSec, finance: financeSec, photos: photosSec, todos: todosSec }[sec](p);
-  const fab = { quants: 'newQuant', diary: 'addDiary', comms: 'addComm', plants: 'addPlant', finance: 'addFin', photos: 'addPhoto' }[sec];
+  const secs = p.kind === 'pot' ? POT_SECTIONS : SECTIONS;
+  const body = { info: p.kind === 'pot' ? potInfoSec : infoSec, pots: potsSec, quants: quantsSec, subs: subsSec, diary: diarySec, comms: commsSec, stages: stagesSec, plants: plantsSec, finance: financeSec, photos: photosSec, todos: todosSec }[sec](p);
+  const fab = { pots: 'addPot', quants: 'newQuant', diary: 'addDiary', comms: 'addComm', plants: 'addPlant', finance: 'addFin', photos: 'addPhoto' }[sec];
   return `<div class="stick"><header class="top"><button class="ib" data-a="back">←</button>
     <h1>${esc(p.name)}<small>${esc([p.client.name, p.archived ? 'στο αρχείο' : ''].filter(Boolean).join(' · '))}</small></h1>
     <button class="ib" data-a="claude" title="Claude">✦</button><button class="ib" data-a="projMenu">⋮</button></header>
-  <nav class="chips">${SECTIONS.map(([k, l]) => `<button class="chip ${k === sec ? 'on' : ''}" data-a="sec" data-k="${k}">${l}${badgeCount(p, k)}</button>`).join('')}</nav></div>
+  <nav class="chips">${secs.map(([k, l]) => `<button class="chip ${k === sec ? 'on' : ''}" data-a="sec" data-k="${k}">${l}${badgeCount(p, k)}</button>`).join('')}</nav></div>
   <main>${body}</main>${fab ? `<button class="fab" data-a="${fab}" aria-label="Νέο"></button>` : ''}`;
 }
 function badgeCount(p, k) {
-  const n = { quants: p.quants.length, subs: p.subs.length, comms: p.comms.length, plants: p.plants.length, photos: p.photos.length, todos: p.todos.filter(t => !t.done).length }[k];
+  const n = { pots: p.pots.length, quants: p.quants.length, subs: p.subs.length, comms: p.comms.length, plants: p.plants.length, photos: p.photos.length, todos: p.todos.filter(t => !t.done).length }[k];
   return n ? ` <span class="mute small">${n}</span>` : '';
 }
 
@@ -466,6 +613,30 @@ function infoSec(p) {
       ${kv([['Προσανατολισμός', p.site.sun], ['Έδαφος', p.site.soil], ['Νερό', p.site.water], ['Ρεύμα', p.site.power], ['Υπάρχουσα βλάστηση', p.site.existing]])}</div>`;
 }
 
+function potInfoSec(p) {
+  const c = p.client, na = nextAppointment(p), t = potTotals(p);
+  const actions = [
+    c.phone && `<a class="act" href="${esc(telLink(c.phone))}">📞 Κλήση</a>`,
+    c.phone && `<a class="act" href="${esc(viberLink(c.phone))}">💬 Viber</a>`,
+    c.email && `<a class="act" href="mailto:${esc(c.email)}">✉️ Email</a>`,
+    (c.address || p.location) && `<a class="act" href="geo:0,0?q=${encodeURIComponent(c.address || p.location)}">📍 Χάρτης</a>`,
+  ].filter(Boolean).join('');
+  const kv = rows => `<dl class="kv">${rows.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') || '<dd class="mute">—</dd>'}</dl>`;
+  return `<div class="chips" style="position:static;border:0;padding:0 0 10px;background:none;flex-wrap:wrap">${POT_STATES.map(st =>
+      `<button class="chip ${p.potState === st ? 'on' : ''}" data-a="potState" data-k="${st}">${st}</button>`).join('')}</div>
+    <div class="stats">
+      <div class="stat" data-a="sec" data-k="pots"><div class="n">${fmtN(t.q, 0)}</div><div class="l">Τεμάχια</div></div>
+      <div class="stat" data-a="sec" data-k="pots"><div class="n">${fmtN(t.m2)}</div><div class="l">m² επιφάνεια</div></div>
+      <div class="stat" data-a="sec" data-k="pots"><div class="n">${fmtN(t.lt, 0)}</div><div class="l">lt όγκος</div></div>
+      <div class="stat"><div class="n">${p.due ? fmtDate(p.due).slice(0, 5) : na ? fmtDate(na.date).slice(0, 5) : '—'}</div><div class="l">${p.due ? 'Παράδοση' : na ? esc(na.title || na.type) : 'Χωρίς ημ. παράδοσης'}</div></div></div>
+    <div class="card"><h3><span class="sp">👤 Πελάτης</span><button class="act" data-a="editInfo">✎</button></h3>
+      <div class="t">${esc(c.name || '—')}</div>
+      ${kv([['Τηλέφωνο', c.phone], ['Email', c.email], ['Διεύθυνση', c.address], ['Σημειώσεις', c.notes]])}
+      ${actions ? `<div class="btns">${actions}</div>` : ''}</div>
+    <div class="card"><h3><span class="sp">🪴 Παραγγελία</span><button class="act" data-a="editInfo">✎</button></h3>
+      ${kv([['Κωδικός', p.code], ['Ημερομηνία', fmtDate(p.start)], ['Έργο / περιοχή', p.location], ['Παράδοση', fmtDate(p.due)], ['Φάκελος NAS', p.nas]])}</div>`;
+}
+
 function diaryItem(d, p, showProject) {
   const icon = { 'Ραντεβού': '📅', 'Επίσκεψη στο έργο': '🚶', 'Τηλεφώνημα': '📞', 'Σημείωση': '📝' }[d.type] || '•';
   return `<div class="item" data-a="editDiary" data-pid="${p.id}" data-id="${d.id}">
@@ -491,7 +662,7 @@ function diarySec(p) {
 function commsSec(p) {
   const list = [...p.comms].sort(byDateDesc);
   return `<div class="card" style="background:var(--leaf);border-color:#cfe0b8"><div class="small">
-    Στιγμιότυπα ή κείμενο από τον πελάτη. Ή από το Viber: Κοινοποίηση → «Έργα Κήπου».</div>
+    Στιγμιότυπα ή κείμενο από τον πελάτη. Ή από το Viber: Κοινοποίηση → «Έργα».</div>
     <div class="btns" style="margin-bottom:0"><button class="btn sm" data-a="quickShot">📷 Στιγμιότυπο</button><button class="btn sm" data-a="addComm">＋ Κείμενο</button><button class="btn alt sm" data-a="claude">✦ Claude</button></div></div>
     ${list.map(m => `<div class="item" data-a="editComm" data-id="${m.id}">
       <div class="row"><div class="grow"><span class="badge ${m.dir === 'Προς πελάτη' ? 'grey' : ''}">${esc(m.channel)} · ${m.dir === 'Προς πελάτη' ? '→ πελάτη' : '← πελάτη'}</span>
@@ -550,6 +721,7 @@ function financeSec(p) {
   const f = finance(p), fin = p.finance;
   const list = fin.items.filter(i => !i.planned).sort(byDateDesc);
   const plan = fin.items.filter(i => i.planned).sort(byDateAsc);
+  if (p.kind === 'pot') return potFinanceSec(p);
   const pc = plantsTotal(p), rows = offerRows(p);
   const row = i => `<div class="item" data-a="editFin" data-id="${i.id}"><div class="row wrap"><div class="grow">
     <div class="t">${esc([i.cat, i.desc].filter(Boolean).join(' · ') || i.type)}</div><div class="mute small">${i.planned ? 'έως ' : ''}${fmtDate(i.date)} · ${esc(i.type)}${i.method ? ' · ' + esc(i.method) : ''}</div></div>
@@ -585,6 +757,31 @@ function financeSec(p) {
       ${(o.images || []).length ? `<div class="grid" style="margin-top:6px">${o.images.map(id => `<button class="ph" data-a="offerImg" data-id="${id}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
       <div class="btns" style="margin:8px 0 0"><button class="act" data-a="chooseOffer" data-sid="${x.id}" data-id="${o.id}">${o.chosen ? '✓ Επιλεγμένη' : 'Επιλογή'}</button></div></div>`).join('')}
     <div class="btns" style="margin:4px 0 8px"><button class="btn alt sm" data-a="addOfferRow" data-sid="${x.id}">＋ Προσφορά</button></div>`).join('')}</div>` : ''}
+  <div class="group">Πληρωμές</div>
+  <div class="btns"><button class="btn sm" data-a="addFin" data-type="Είσπραξη">＋ Είσπραξη</button><button class="btn alt sm" data-a="addFin" data-type="Έξοδο">＋ Έξοδο</button>
+    <button class="btn alt sm" data-a="addFin" data-type="Είσπραξη" data-planned="1">＋ Δόση στο πρόγραμμα</button></div>
+  ${plan.length ? `<div class="group">Πρόγραμμα πληρωμών · αναμένονται ${money(f.plannedInc)}</div>${plan.map(row).join('')}` : ''}
+  ${list.length ? `<div class="group">Κινήσεις</div>${list.map(row).join('')}` : '<div class="empty">Καμία κίνηση.</div>'}`;
+}
+function potFinanceSec(p) {
+  const f = finance(p), fin = p.finance, pr = potPrice(p), c = potCosts();
+  const list = fin.items.filter(i => !i.planned).sort(byDateDesc), plan = fin.items.filter(i => i.planned).sort(byDateAsc);
+  const row = i => `<div class="item" data-a="editFin" data-id="${i.id}"><div class="row wrap"><div class="grow">
+    <div class="t">${esc([i.cat, i.desc].filter(Boolean).join(' · ') || i.type)}</div><div class="mute small">${i.planned ? 'έως ' : ''}${fmtDate(i.date)} · ${esc(i.type)}</div></div>
+    ${i.planned ? `<button class="act" data-a="paidFin" data-id="${i.id}">✓ Πληρώθηκε</button>` : ''}
+    <div class="t" style="color:${i.planned ? 'var(--mute)' : i.type === 'Είσπραξη' ? 'var(--ok)' : 'var(--warn)'}">${i.type === 'Είσπραξη' ? '+' : '−'}${money(i.amount)}</div></div></div>`;
+  return `<div class="stats">
+    <div class="stat"><div class="n">${f.offer ? money(f.offer) : '—'}</div><div class="l">Προσφορά</div></div>
+    <div class="stat"><div class="n pos">${money(f.inc)}</div><div class="l">Εισπράχθηκαν</div></div>
+    <div class="stat"><div class="n ${f.due > 0 ? 'neg' : ''}">${f.agreed ? money(f.due) : '—'}</div><div class="l">Υπόλοιπο πελάτη</div></div></div>
+  <div class="card"><h3><span class="sp">📄 Τιμολόγηση</span><button class="act" data-a="editOffer">✎</button></h3>
+    <div class="mute small">${esc(fin.offerState || 'Δεν στάλθηκε')}${fin.offerDate ? ' · ' + fmtDate(fin.offerDate) : ''} · συντελεστής λιανικής ${esc(c.coef)} · ΦΠΑ ${esc(c.vat)}%</div>
+    ${pr.lines.map((l, i) => `<div class="frow"><div class="row wrap"><div class="grow">${i + 1}. ${esc(l.x.form)} ${esc(potDims(l.x))} × ${esc(l.x.qty || '1')}</div><div class="fa">${money(l.retail)}</div></div>
+      <div class="mute small">${esc(l.x.series)} · ${fmtN(l.m2)} m² × ${money(c[l.x.series])} = παραγωγή ${money(l.cost)}</div></div>`).join('') || '<div class="mute">Γράψε πρώτα τα φυτοδοχεία.</div>'}
+    <div class="frow tot"><div class="row wrap"><div class="grow">Λιανική με ΦΠΑ</div><div class="fa">${money(pr.retail)}</div></div>
+      <div class="mute small">χωρίς ΦΠΑ ${money(pr.net)} · κόστος παραγωγής ${money(pr.cost)}</div>
+      ${num(fin.offer) ? `<div class="mute small">Η προσφορά που έδωσες: <b>${money(fin.offer)}</b></div>` : ''}</div>
+    ${fin.notes ? `<div class="mute" style="margin-top:8px;white-space:pre-wrap">${esc(fin.notes)}</div>` : ''}</div>
   <div class="group">Πληρωμές</div>
   <div class="btns"><button class="btn sm" data-a="addFin" data-type="Είσπραξη">＋ Είσπραξη</button><button class="btn alt sm" data-a="addFin" data-type="Έξοδο">＋ Έξοδο</button>
     <button class="btn alt sm" data-a="addFin" data-type="Είσπραξη" data-planned="1">＋ Δόση στο πρόγραμμα</button></div>
@@ -847,6 +1044,12 @@ const F = {
     { k: 'c_email', label: 'Email', type: 'email', more: true }, { k: 'c_address', label: 'Διεύθυνση', more: true },
     [{ k: 'start', label: 'Ημ. έναρξης', type: 'date', more: true }, { k: 'nas', label: 'Φάκελος NAS', ph: 'ΕΡΓΑ/…', more: true }],
     { k: 'c_notes', label: 'Σημειώσεις πελάτη', type: 'textarea', more: true }, { k: 'archived', label: 'Στο αρχείο (ολοκληρωμένο)', type: 'check', more: true }],
+  potInfo: [[{ k: 'c_surname', label: 'Επώνυμο / επωνυμία' }, { k: 'c_first', label: 'Όνομα' }],
+    [{ k: 'location', label: 'Περιοχή / έργο' }, { k: 'c_phone', label: 'Τηλέφωνο', type: 'tel' }],
+    [{ k: 'start', label: 'Ημερομηνία', type: 'date', more: true }, { k: 'due', label: 'Παράδοση', type: 'date', more: true }],
+    [{ k: 'code', label: 'Κωδ. παραγγελίας', ph: 'αυτόματα', more: true }, { k: 'nas', label: 'Φάκελος NAS', more: true }],
+    { k: 'c_email', label: 'Email', type: 'email', more: true }, { k: 'c_address', label: 'Διεύθυνση', more: true },
+    { k: 'c_notes', label: 'Σημειώσεις πελάτη', type: 'textarea', more: true }, { k: 'archived', label: 'Στο αρχείο (παραδόθηκε)', type: 'check', more: true }],
   brief: [{ k: 'wishes', label: 'Επιθυμίες', type: 'textarea' }, { k: 'budget', label: 'Budget-στόχος' },
     { k: 'uses', label: 'Χρήσεις (παιδιά, κατοικίδια, πισίνα…)', type: 'textarea', more: true },
     { k: 'style', label: 'Στυλ / αναφορές', type: 'textarea', more: true }, { k: 'care', label: 'Συντήρηση (πόσο χρόνο θέλει)', more: true }],
@@ -886,14 +1089,21 @@ function libDatalist() {
 
 function editInfo(p, isNew) {
   const v = { ...p, ...Object.fromEntries(Object.entries(p.client).map(([k, x]) => ['c_' + k, x])) };
-  form({ title: isNew ? 'Νέο έργο' : 'Στοιχεία έργου', fields: F.info, value: v,
+  const pot = p.kind === 'pot';
+  form({ title: isNew ? (pot ? 'Νέα παραγγελία φυτοδοχείων' : 'Νέο έργο') : pot ? 'Στοιχεία παραγγελίας' : 'Στοιχεία έργου', fields: pot ? F.potInfo : F.info, value: v,
     top: NATIVE ? `<button type="button" class="btn alt" style="width:100%;margin-bottom:12px" data-a="fromContacts">📇 Πελάτης από τις επαφές «${esc(db.settings.contactGroup || 'Πελάτες')}»</button>` : '',
     onSave: d => {
       if (!d.c_surname) { alert('Γράψε το επώνυμο του πελάτη.'); return false; }
-      for (const k of ['code', 'area', 'location', 'start', 'nas', 'archived']) p[k] = d[k];
+      for (const k of ['code', 'area', 'location', 'start', 'due', 'nas', 'archived']) if (k in d) p[k] = d[k];
       for (const k of ['surname', 'first', 'phone', 'email', 'address', 'notes']) p.client[k] = d['c_' + k];
       p.client.name = [p.client.first, p.client.surname].filter(Boolean).join(' ');
       p.name = projectTitle(p);
+      if (!p.code && pot) {
+        // Όπως στο φύλλο: έτος + μήνας + αύξων αριθμός (π.χ. 26062).
+        const pre = today().slice(2, 4) + today().slice(5, 7);
+        const n = db.projects.filter(x => x.kind === 'pot' && String(x.code || '').startsWith(pre)).length + 1;
+        p.code = pre + n;
+      }
       if (!p.code) p.code = slug(p.client.surname).split('_')[0].slice(0, 10) + String(new Date().getFullYear()).slice(2);
       if (isNew) { db.projects.push(p); save(); closeSheet(); go({ view: 'project', id: p.id, sec: 'info' }); return false; }
     },
@@ -972,6 +1182,7 @@ const PLANT_COLS = [['code', 'Κωδικός'], ['latin', 'Λατινικό'], [
 
 /* ---------- ΕΡΓΟ.md export / import ---------- */
 function projectMarkdown(p, opts = {}) {
+  if (p.kind === 'pot') return potMarkdown(p, opts);
   const L = [];
   const line = (k, v) => L.push(`- **${k}:** ${v ?? ''}`);
   L.push(`# ΕΡΓΟ: ${p.name || ''} / ${p.code || ''}`, '');
@@ -1123,13 +1334,20 @@ async function claudeSend(p, d, asFile) {
   NATIVE.shareSend(`ΕΡΓΟ ${p.code}`, asFile ? `ΕΡΓΟ ${p.code}: ${d.ask || 'δες το συνημμένο ΕΡΓΟ.md'}` : text);
 }
 function claudeText(p, d) {
-  return `Έργο κήπου από την εφαρμογή «Έργα Κήπου». Χρησιμοποίησε το skill landscape-workflow.\n` +
+  return (p.kind === 'pot' ? `Παραγγελία φυτοδοχείων Konipot από την εφαρμογή «Έργα».\n` : `Έργο κήπου από την εφαρμογή «Έργα». Χρησιμοποίησε το skill landscape-workflow.\n`) +
     `Αίτημα: ${d.ask || 'Διάβασε το έργο και πες μου σε ποιο στάδιο είμαστε και τι ακολουθεί.'}\n` +
     `Όταν τελειώσεις, δώσε μου ενημερωμένο ΕΡΓΟ.md (ίδια μορφή) για να το εισάγω στην εφαρμογή.\n\n---\n\n` + projectMarkdown(p, d);
 }
 
 /* ---------- PDF ---------- */
 function pdfSheet(p) {
+  if (p.kind === 'pot') {
+    form({ title: '📄 Εξαγωγή PDF', saveLabel: 'Δημιουργία PDF',
+      fields: [{ k: 'info', label: 'Στοιχεία πελάτη & παραγγελίας', type: 'check', def: true }, { k: 'pots', label: 'Φυτοδοχεία (δελτίο παραγγελίας)', type: 'check', def: true },
+        { k: 'finance', label: 'Τιμές', type: 'check', def: false }, { k: 'photos', label: 'Φωτογραφίες', type: 'check', def: false }, { k: 'comms', label: 'Επικοινωνία', type: 'check', def: false }],
+      onSave: d => { printProject(p, d); } });
+    return;
+  }
   form({ title: '📄 Εξαγωγή PDF', saveLabel: 'Δημιουργία PDF',
     fields: [{ k: 'kind', label: 'Τύπος', type: 'select', options: ['Πλήρης αναφορά (εσωτερική)', 'Για τον πελάτη'] },
       { k: 'info', label: 'Στοιχεία έργου & πελάτη', type: 'check', def: true }, { k: 'plan', label: 'Γενικό σχέδιο', type: 'check', def: true },
@@ -1150,6 +1368,25 @@ async function printProject(p, o) {
   const plan = p.photos.find(x => x.cat === 'Σχέδιο');
   let h = `<div class="head"><div><h1>${esc(p.name)}</h1><div>${esc([p.code, p.location, p.area && p.area + ' m²'].filter(Boolean).join(' · '))}</div></div>
     <div style="text-align:right"><b>${esc(db.settings.studio || '')}</b><br><span style="font-size:8.5pt">${esc(db.settings.contact || '')}</span><br>${fmtDate(today())}</div></div>`;
+  if (p.kind === 'pot') {
+    const sp = p.potSpec;
+    if (o.info) h += `<h2>Στοιχεία παραγγελίας</h2><table>${T([['Κωδικός', p.code], ['Ημερομηνία', fmtDate(p.start)], ['Πελάτης', p.client.name], ['Τηλέφωνο', p.client.phone],
+      ['Email', p.client.email], ['Έργο / διεύθυνση', [p.location, p.client.address].filter(Boolean).join(', ')], ['Παράδοση', fmtDate(p.due)],
+      ['Προδιαγραφές', potSpecText(sp) + (POT_SERIES[sp.series] ? ` (${POT_SERIES[sp.series].pal})` : '')]])}</table>`;
+    if (o.pots && p.pots.length) {
+      const t = potTotals(p);
+      h += `<h2>Φυτοδοχεία</h2><table><tr><th>#</th><th>Είδος</th><th>Μ×Π×Υ εκ.</th><th class="num">Τεμ.</th><th>Σειρά / υφή / χρώμα</th><th>Ποδ.</th><th>Αποχ.</th><th class="num">m²</th><th class="num">lt</th></tr>
+        ${p.pots.map((x, i) => { const c = potCalc(x); return `<tr><td>${i + 1}</td><td>${esc(x.form)}${x.notes ? `<div style="font-size:8.5pt">${esc(x.notes)}</div>` : ''}</td><td style="white-space:nowrap">${esc(potDims(x))}</td><td class="num">${esc(x.qty || '1')}</td>
+          <td>${esc([x.series, x.tex, x.color].filter(Boolean).join(' · '))}</td><td>${x.feet ? 'Ναι' : 'Όχι'}</td><td>${x.drain ? 'Ναι' : 'Όχι'}</td><td class="num">${fmtN(c.m2)}</td><td class="num">${fmtN(c.lt, 0)}</td></tr>`; }).join('')}
+        <tr><th colspan="3">Σύνολο</th><th class="num">${fmtN(t.q, 0)}</th><th colspan="3"></th><th class="num">${fmtN(t.m2)}</th><th class="num">${fmtN(t.lt, 0)}</th></tr></table>`;
+    }
+    if (o.finance) {
+      const f = finance(p), pr = potPrice(p);
+      h += `<h2>Τιμές</h2><table>${pr.lines.map((l, i) => `<tr><td>${i + 1}. ${esc(l.x.form)} ${esc(potDims(l.x))} × ${esc(l.x.qty || '1')}</td><td class="num">${money(l.retail)}</td></tr>`).join('')}
+        <tr><th>Σύνολο με ΦΠΑ</th><th class="num">${money(f.offer)}</th></tr></table>`;
+    }
+    o = { comms: o.comms, photos: o.photos };
+  }
   if (o.info) h += `<h2>Στοιχεία</h2><table>${T([['Πελάτης', p.client.name], ['Τηλέφωνο', p.client.phone], ['Email', p.client.email], ['Διεύθυνση', p.client.address],
     ['Τοποθεσία', p.location], ['Έκταση', p.area && p.area + ' m²'], ['Έναρξη', fmtDate(p.start)]])}</table>`;
   if (o.plan && plan) h += `<h2>Γενικό σχέδιο</h2><img class="planimg" data-photo="${plan.id}">${plan.caption ? `<div>${esc(plan.caption)}</div>` : ''}`;
@@ -1219,7 +1456,7 @@ function loadContacts(mode) {
 window.onContacts = function (r) {
   const partner = contactsMode === 'partner';
   const group = partner ? db.settings.partnerGroup || 'Συνεργάτες' : db.settings.contactGroup || 'Πελάτες';
-  if (r.denied) { alert('Χωρίς άδεια για τις επαφές δεν μπορώ να τις διαβάσω. Μπορείς να τη δώσεις από Ρυθμίσεις → Εφαρμογές → Έργα Κήπου → Άδειες.'); return; }
+  if (r.denied) { alert('Χωρίς άδεια για τις επαφές δεν μπορώ να τις διαβάσω. Μπορείς να τη δώσεις από Ρυθμίσεις → Εφαρμογές → Έργα → Άδειες.'); return; }
   if (r.error) { alert('Σφάλμα επαφών: ' + r.error); return; }
   if (!r.found) {
     const el = overlay(`<div class="card">Δεν βρέθηκε ετικέτα «${esc(group)}» στις επαφές. Διάλεξε ποια ετικέτα έχει τους ${partner ? 'συνεργάτες' : 'πελάτες'} σου:</div>
@@ -1419,7 +1656,7 @@ function act(a, ds = {}) {
     }
     case 'open': go({ view: 'project', id: ds.id, sec: 'info' }); break;
     case 'sec': v.sec = ds.k; render(true); break;
-    case 'newProject': editInfo(newProject({ start: today() }), true); break;
+    case 'newProject': editInfo(newProject({ start: today(), kind: ui.kind }), true); break;
     case 'editInfo': editInfo(p); break;
     case 'editBrief': form({ title: 'Brief πελάτη', fields: F.brief, value: p.brief, onSave: d => { Object.assign(p.brief, d); } }); break;
     case 'editSite': form({ title: 'Δεδομένα τόπου', fields: F.site, value: p.site, onSave: d => { Object.assign(p.site, d); } }); break;
@@ -1580,6 +1817,25 @@ function act(a, ds = {}) {
     case 'openSub': go({ view: 'sub', id: p.id, sid: ds.id }); break;
     case 'editSub': subForm(p, sub); break;
     case 'subState': sub.state = ds.k; touch(p); break;
+    case 'kind': ui.kind = ds.k; ui.archive = false; db.settings.kind = ds.k; save(); render(true); break;
+    case 'addPot': potForm(p, null); break;
+    case 'editPot': potForm(p, find(p.pots)); break;
+    case 'editPotSpec': potSpecForm(p); break;
+    case 'potState': p.potState = ds.k; touch(p);
+      if (ds.k === 'Παραδόθηκε' && !p.archived) setTimeout(() => {
+        if (!confirm(`Η παραγγελία «${p.name}» παραδόθηκε. Να πάει στο αρχείο;`)) return;
+        p.archived = true; p.finished = today(); save(); stack = [stack[0]]; render(true); toast('Πήγε στο αρχείο');
+      }, 50);
+      break;
+    case 'editPotCost': {
+      const c = potCosts();
+      form({ title: 'Konipot: κόστος παραγωγής', value: c,
+        fields: [...Object.keys(POT_SERIES).map(k => ({ k, label: `${k} (€/m²)`, type: 'decimal' })),
+          [{ k: 'coef', label: 'Συντελεστής λιανικής', type: 'decimal' }, { k: 'vat', label: 'ΦΠΑ %', type: 'decimal' }]],
+        extra: '<div class="mute small">Λιανική με ΦΠΑ = m² × κόστος σειράς × συντελεστής (όπως στο φύλλο παραγγελίας).</div>',
+        onSave: d => { Object.assign(c, d); } });
+      break;
+    }
     case 'toFinance': stack.pop(); cur().sec = 'finance'; render(true); break;
     case 'offerImg': viewPhoto(p, { id: ds.id, date: '', cat: 'Προσφορά' }, true); break;
     case 'editLine': lineForm(p, ds.k); break;
@@ -1634,7 +1890,11 @@ function act(a, ds = {}) {
     case 'chooseOffer': { const o = sub.offers.find(y => y.id === ds.id); const on = !o.chosen; sub.offers.forEach(y => { y.chosen = false; }); o.chosen = on;
       if (on && (sub.state === 'Ζητήθηκε' || sub.state === 'Σε προσφορές')) sub.state = 'Εγκρίθηκε'; touch(p); break; }
     case 'paidFin': { const i = find(p.finance.items); i.planned = false; i.date = today(); touch(p); toast(`${i.cat || 'Δόση'}: πληρώθηκε`); break; }
-    case 'editOffer': form({ title: 'Προσφορά', fields: F.offer, value: p.finance, onSave: d => { Object.assign(p.finance, d); } }); break;
+    case 'editOffer': if (p.kind === 'pot') { form({ title: 'Προσφορά', fields: [{ k: 'offerState', label: 'Προσφορά', type: 'select', options: OFFER_STATES },
+        { k: 'offer', label: 'Ποσό που δίνεις € (κενό = ο υπολογισμός)', type: 'money' }, { k: 'agreed', label: 'Συμφωνημένο € (αν διαφέρει)', type: 'money', more: true },
+        { k: 'offerDate', label: 'Ημ. αποστολής', type: 'date', more: true }, { k: 'notes', label: 'Σημειώσεις', type: 'textarea', more: true }],
+        value: p.finance, onSave: d => { Object.assign(p.finance, d); } }); break; }
+      form({ title: 'Προσφορά', fields: F.offer, value: p.finance, onSave: d => { Object.assign(p.finance, d); } }); break;
     case 'addPhoto': addPhotos(p, ds.cam === '1'); break;
     case 'addPlan': addPhotos(p, false, 'Σχέδιο'); break;
     case 'viewPhoto': viewPhoto(p, find(p.photos)); break;
@@ -1653,5 +1913,6 @@ function act(a, ds = {}) {
 }
 
 /* ---------- start ---------- */
+ui.kind = db.settings.kind === 'pot' ? 'pot' : 'garden';
 render(true);
 if (NATIVE) { const t = NATIVE.takeShared(); if (t) setTimeout(() => window.onShared(JSON.parse(t)), 300); }

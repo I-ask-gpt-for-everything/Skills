@@ -178,3 +178,9 @@ details.more summary { color: var(--green); font-weight: 600; padding: 10px 2px;
 .frow .fa { margin-left: auto; white-space: nowrap; font-weight: 700; }
 .frow.tot { border-bottom: 0; border-top: 2px solid var(--ink); margin-top: 4px; }
 .frow.tot .grow, .frow.tot .fa { font-size: 1.12rem; }
+/* Αρχική: δύο κατηγορίες, κήποι και φυτοδοχεία */
+.seg { flex: 1; display: flex; gap: 6px; background: rgba(255,255,255,.14); border-radius: 14px; padding: 4px; min-width: 0; }
+.seg button { flex: 1; min-width: 0; border: 0; border-radius: 11px; background: none; color: #fff; font-size: 1rem; font-weight: 600; padding: 8px 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg button span { display: block; font-weight: 400; opacity: .8; font-size: .8rem; line-height: 1.1; }
+.seg button.on { background: #fff; color: var(--green); }
