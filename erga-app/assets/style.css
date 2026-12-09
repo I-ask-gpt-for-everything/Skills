@@ -165,3 +165,16 @@ details.more summary { color: var(--green); font-weight: 600; padding: 10px 2px;
   #print .pre { white-space: pre-wrap; }
   #print .foot { margin-top: 14pt; font-size: 8pt; color: #777; }
 }
+
+/* Ποσότητες: η γραμμή και το αποτέλεσμα, που πέφτει από κάτω αν δεν χωράει */
+.qline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
+.qline .grow { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
+.qline .qv { margin-left: auto; white-space: nowrap; color: var(--mute); }
+.qline .qv b { color: var(--ink); font-size: 1.08rem; }
+.qtot { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; padding: 10px 12px; background: var(--leaf); border-radius: 10px; font-size: 1.08rem; }
+/* Οικονομικά: προσφορά ανά κατηγορία */
+.frow { padding: 11px 2px; border-bottom: 1px solid var(--line); }
+.frow .grow { flex: 1 1 8em; min-width: 0; font-weight: 600; }
+.frow .fa { margin-left: auto; white-space: nowrap; font-weight: 700; }
+.frow.tot { border-bottom: 0; border-top: 2px solid var(--ink); margin-top: 4px; }
+.frow.tot .grow, .frow.tot .fa { font-size: 1.12rem; }
