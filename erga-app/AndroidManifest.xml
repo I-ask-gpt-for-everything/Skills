@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="gr.greenphoria.erga"
-    android:versionCode="10"
-    android:versionName="1.9">
+    android:versionCode="11"
+    android:versionName="1.10">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <!-- Only to fill client details from the phone's "Πελάτες" contacts label. -->
@@ -29,6 +29,7 @@
             <!-- Text and screenshots shared from Viber, Gmail etc. land in a project's client messages -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>

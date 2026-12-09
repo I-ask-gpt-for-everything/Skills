@@ -187,7 +187,7 @@ function mapHref(p) {
   if (c.geo) return `geo:${c.geo}?q=${c.geo}`;
   return `geo:0,0?q=${encodeURIComponent(c.address || p.location || '')}`;
 }
-let formGeo = '';
+let formGeo = '', formCid = '';
 window.onLocation = r => {
   const btn = $('#hereBtn'); if (btn) btn.textContent = '📍 Διεύθυνση: εδώ που είμαι';
   if (!r || r.error) {
@@ -660,6 +660,8 @@ function settingsTab() {
     <div class="mute">Μαραγκοί, σιδεράδες, μάρμαρα… Για τις προσφορές των υποέργων.</div></div>
   <div class="card" data-a="editPotCost"><h3><span class="sp">🪴 Konipot: κόστος παραγωγής</span><span class="act">✎</span></h3>
     <div class="mute">${Object.keys(POT_SERIES).map(k => `${esc(k)} ${esc(potCosts()[k])} €/m²`).join(' · ')}<br>συντελεστής λιανικής ${esc(potCosts().coef)} · ΦΠΑ ${esc(potCosts().vat)}%</div></div>
+  ${NATIVE ? `<div class="card"><h3>📇 Επαφές</h3><div class="mute">Άλλαξες τηλέφωνο, email ή διεύθυνση σε επαφή της ετικέτας «${esc(db.settings.contactGroup || 'Πελάτες')}»; Πάτα για να περάσουν στα έργα.</div>
+    <div class="btns"><button class="btn sm" data-a="syncContacts">🔄 Ενημέρωση από τις επαφές</button></div></div>` : ''}
   <div class="card"><h3>Γραφείο</h3>
     <div class="kv"><dt>Κήποι: όνομα στα PDF</dt><dd>${esc(brand().name)} <span class="mute small">(με λογότυπο)</span></dd>
     <dt>Κήποι: στοιχεία επικοινωνίας</dt><dd>${esc(db.settings.contact || '—')}</dd>
@@ -681,7 +683,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα 1.9</div>`;
+  <div class="mute small" style="text-align:center">Έργα 1.10</div>`;
 }
 
 /* ---------- project ---------- */
@@ -710,18 +712,21 @@ function badgeCount(p, k) {
 }
 
 function telLink(phone) { return 'tel:' + phone.replace(/[^\d+]/g, ''); }
-function viberLink(phone) {
-  let n = phone.replace(/[^\d+]/g, '');
+function intlPhone(phone) {
+  let n = String(phone || '').replace(/[^\d+]/g, '');
   if (/^(69|2)\d{8}$/.test(n)) n = '+30' + n;
   if (n.startsWith('00')) n = '+' + n.slice(2);
-  return 'viber://chat?number=' + encodeURIComponent(n);
+  return n;
 }
+function viberLink(phone) { return 'viber://chat?number=' + encodeURIComponent(intlPhone(phone)); }
+function waLink(phone) { return 'https://wa.me/' + intlPhone(phone).replace(/\D/g, ''); }
 function infoSec(p) {
   const c = p.client, si = currentStage(p), na = nextAppointment(p);
   const plan = p.photos.find(x => x.cat === 'Σχέδιο');
   const actions = [
     c.phone && `<a class="act" href="${esc(telLink(c.phone))}">📞 Κλήση</a>`,
     c.phone && `<a class="act" href="${esc(viberLink(c.phone))}">💬 Viber</a>`,
+    c.phone && `<a class="act" href="${esc(waLink(c.phone))}">🟢 WhatsApp</a>`,
     c.email && `<a class="act" href="mailto:${esc(c.email)}">✉️ Email</a>`,
     (c.address || c.geo || p.location) && `<a class="act" href="${esc(mapHref(p))}">📍 Χάρτης</a>`,
   ].filter(Boolean).join('');
@@ -731,7 +736,7 @@ function infoSec(p) {
       <div class="stat"><div class="n">${na ? fmtDate(na.date).slice(0, 5) : '—'}</div><div class="l">${na ? esc(`${na.time || ''} ${na.title || na.type}`) : 'Κανένα ραντεβού'}</div></div>
       <div class="stat"><div class="n">${p.plants.reduce((s, x) => s + num(x.qty), 0) || '—'}</div><div class="l">Φυτά (${p.plants.length} είδη)</div></div>
       <div class="stat"><div class="n">${p.todos.filter(t => !t.done).length}</div><div class="l">Ανοιχτές εκκρεμότητες</div></div></div>
-    <div class="card"><h3><span class="sp">👤 Πελάτης</span><button class="act" data-a="editInfo">✎</button></h3>
+    <div class="card"><h3><span class="sp">👤 Πελάτης</span>${NATIVE ? '<button class="act" data-a="syncContacts">🔄</button>' : ''}<button class="act" data-a="editInfo">✎</button></h3>
       <div class="t">${esc(c.name || '—')}</div>
       ${kv([['Τηλέφωνο', c.phone], ['Email', c.email], ['Διεύθυνση', addrText(c.address)], ['Σημειώσεις', c.notes]])}
       ${actions ? `<div class="btns">${actions}</div>` : ''}</div>
@@ -751,6 +756,7 @@ function potInfoSec(p) {
   const actions = [
     c.phone && `<a class="act" href="${esc(telLink(c.phone))}">📞 Κλήση</a>`,
     c.phone && `<a class="act" href="${esc(viberLink(c.phone))}">💬 Viber</a>`,
+    c.phone && `<a class="act" href="${esc(waLink(c.phone))}">🟢 WhatsApp</a>`,
     c.email && `<a class="act" href="mailto:${esc(c.email)}">✉️ Email</a>`,
     (c.address || c.geo || p.location) && `<a class="act" href="${esc(mapHref(p))}">📍 Χάρτης</a>`,
   ].filter(Boolean).join('');
@@ -762,7 +768,7 @@ function potInfoSec(p) {
       <div class="stat" data-a="sec" data-k="pots"><div class="n">${fmtN(t.m2)}</div><div class="l">m² επιφάνεια</div></div>
       <div class="stat" data-a="sec" data-k="pots"><div class="n">${fmtN(t.lt, 0)}</div><div class="l">lt όγκος</div></div>
       <div class="stat"><div class="n">${p.due ? fmtDate(p.due).slice(0, 5) : na ? fmtDate(na.date).slice(0, 5) : '—'}</div><div class="l">${p.due ? 'Παράδοση' : na ? esc(na.title || na.type) : 'Χωρίς ημ. παράδοσης'}</div></div></div>
-    <div class="card"><h3><span class="sp">👤 Πελάτης</span><button class="act" data-a="editInfo">✎</button></h3>
+    <div class="card"><h3><span class="sp">👤 Πελάτης</span>${NATIVE ? '<button class="act" data-a="syncContacts">🔄</button>' : ''}<button class="act" data-a="editInfo">✎</button></h3>
       <div class="t">${esc(c.name || '—')}</div>
       ${kv([['Τηλέφωνο', c.phone], ['Email', c.email], ['Διεύθυνση', addrText(c.address)], ['Σημειώσεις', c.notes]])}
       ${actions ? `<div class="btns">${actions}</div>` : ''}</div>
@@ -1114,7 +1120,7 @@ function partnersView() {
   <main><div class="btns"><button class="btn sm" data-a="editPartner">＋ Νέος</button>${NATIVE ? '<button class="btn alt sm" data-a="partnerContacts">📇 Από επαφές</button>' : ''}</div>
   ${list.map(x => `<div class="item" data-a="editPartner" data-id="${x.id}"><div class="row"><div class="grow">
     <div class="t">${esc(x.name)}</div><div class="mute">${esc([x.trade, x.phone].filter(Boolean).join(' · '))}${offersOf(x.name) ? ` · ${offersOf(x.name)} προσφορές` : ''}</div></div>
-    ${x.phone ? `<a class="act" href="${esc(telLink(x.phone))}">📞</a><a class="act" href="${esc(viberLink(x.phone))}">💬</a>` : ''}</div></div>`).join('')
+    ${x.phone ? `<a class="act" href="${esc(telLink(x.phone))}">📞</a><a class="act" href="${esc(viberLink(x.phone))}">💬</a><a class="act" href="${esc(waLink(x.phone))}">🟢</a>` : ''}</div></div>`).join('')
   || '<div class="empty">Κανένας συνεργάτης. Πρόσθεσέ τους ή φέρε τους από την ετικέτα επαφών «Συνεργάτες».</div>'}</main>`;
 }
 function partnerContacts(r) {
@@ -1224,7 +1230,7 @@ function libDatalist() {
 }
 
 function editInfo(p, isNew) {
-  formGeo = '';
+  formGeo = ''; formCid = '';
   const v = { ...p, ...Object.fromEntries(Object.entries(p.client).map(([k, x]) => ['c_' + k, x])) };
   const pot = p.kind === 'pot';
   form({ title: isNew ? (pot ? 'Νέα παραγγελία φυτοδοχείων' : 'Νέο έργο') : pot ? 'Στοιχεία παραγγελίας' : 'Στοιχεία έργου', fields: pot ? F.potInfo : F.info, value: v,
@@ -1234,6 +1240,7 @@ function editInfo(p, isNew) {
     onSave: d => {
       if (!d.c_surname) { alert('Γράψε το επώνυμο του πελάτη.'); return false; }
       for (const k of ['code', 'area', 'location', 'start', 'due', 'nas', 'archived']) if (k in d) p[k] = d[k];
+      if (formCid) p.client.cid = formCid;
       if (formGeo) p.client.geo = formGeo; else if (d.c_address !== (p.client.address || '')) delete p.client.geo;
       for (const k of ['surname', 'first', 'phone', 'email', 'address', 'notes']) p.client[k] = d['c_' + k];
       p.client.name = [p.client.first, p.client.surname].filter(Boolean).join(' ');
@@ -1646,7 +1653,37 @@ function loadContacts(mode) {
   contactsMode = mode;
   NATIVE.loadContacts(mode === 'partner' ? db.settings.partnerGroup || 'Συνεργάτες' : db.settings.contactGroup || 'Πελάτες');
 }
+// Τα έργα παίρνουν τις αλλαγές των επαφών: ίδια επαφή (αν διαλέχτηκε από τις επαφές), ίδιο τηλέφωνο ή ίδιο ονοματεπώνυμο.
+function syncContacts(r) {
+  const dg = v => String(v || '').replace(/\D/g, '').slice(-10);
+  const nameOf = x => x.family ? { surname: x.family, first: x.given || '' } : splitName(x.name);
+  const out = [];
+  for (const p of db.projects) {
+    const c = p.client;
+    let k = c.cid && r.contacts.find(x => String(x.id) === String(c.cid));
+    if (!k && dg(c.phone)) k = r.contacts.find(x => (x.phones || []).some(ph => dg(ph) === dg(c.phone)));
+    if (!k && c.surname) {
+      const m = r.contacts.filter(x => { const n = nameOf(x); return plain(n.surname) === plain(c.surname) && (!c.first || !n.first || plain(n.first) === plain(c.first)); });
+      if (m.length === 1) k = m[0];
+    }
+    if (!k) continue;
+    const ch = {}, phones = k.phones || [], emails = k.emails || [];
+    if (phones.length && !phones.some(ph => dg(ph) === dg(c.phone))) ch.phone = phones[0];
+    if (emails.length && !emails.some(e => plain(e) === plain(c.email))) ch.email = emails[0];
+    if (k.address && !c.address) ch.address = k.address;
+    if (Object.keys(ch).length) out.push({ p, k, ch });
+    else if (!c.cid) c.cid = String(k.id || '');
+  }
+  save();
+  if (!out.length) { alert('Τα έργα έχουν ήδη τα στοιχεία των επαφών.'); return; }
+  const lbl = { phone: 'τηλ.', email: 'email', address: 'διεύθ.' };
+  const list = out.map(o => `• ${o.p.name}: ${Object.entries(o.ch).map(([f, v]) => `${lbl[f]} ${v}`).join(', ')}`).join('\n');
+  if (!confirm(`Από τις επαφές:\n\n${list}\n\nΝα περάσουν στα έργα;`)) return;
+  for (const o of out) { Object.assign(o.p.client, o.ch); o.p.client.cid = String(o.k.id || ''); o.p.updated = new Date().toISOString(); }
+  save(); render(); toast(`Ενημερώθηκαν ${out.length} ${out.length === 1 ? 'έργο' : 'έργα'}`);
+}
 window.onContacts = function (r) {
+  if (contactsMode === 'sync' && r.found) return syncContacts(r);
   const partner = contactsMode === 'partner';
   const group = partner ? db.settings.partnerGroup || 'Συνεργάτες' : db.settings.contactGroup || 'Πελάτες';
   if (r.denied) { alert('Χωρίς άδεια για τις επαφές δεν μπορώ να τις διαβάσω. Μπορείς να τη δώσεις από Ρυθμίσεις → Εφαρμογές → Έργα → Άδειες.'); return; }
@@ -1672,6 +1709,7 @@ window.onContacts = function (r) {
   el.addEventListener('click', e => {
     const it = e.target.closest('[data-i]'); if (!it) return;
     const c = r.contacts[+it.dataset.i];
+    formCid = String(c.id || '');
     const set = (k, v) => { const f = $(`#frm [name=${k}]`); if (f && v) f.value = v; };
     const nm = c.family ? { surname: c.family, first: c.given || '' } : splitName(c.name);
     const sn = $('#frm [name=c_surname]'), fn = $('#frm [name=c_first]');
@@ -1723,7 +1761,10 @@ window.onShared = async function (sh) {
   const active = db.projects.filter(p => !p.archived);
   if (!active.length) { alert('Φτιάξε πρώτα ένα έργο για να αποθηκεύσεις το μήνυμα.'); return; }
   const v = cur();
-  const guess = /viber/i.test(text) ? 'Viber' : /@|^(from|από|subject|θέμα):/im.test(text) ? 'Email' : 'Viber';
+  const guess = /whatsapp/i.test(text) ? 'WhatsApp' : /viber/i.test(text) ? 'Viber' : /@|^(from|από|subject|θέμα):/im.test(text) ? 'Email' : 'Viber';
+  // Εξαγωγή συνομιλίας WhatsApp: «Συνομιλία WhatsApp με Βερνέζος…» → το έργο του Βερνέζου.
+  const head = plain(text.slice(0, 400));
+  const byName = active.find(p => p.client.surname && head.includes(plain(p.client.surname)));
   const names = active.map(p => `${p.name} (${p.code})`);
   const curP = v.view === 'project' ? proj(v.id) : null;
   const images = [];
@@ -1731,7 +1772,7 @@ window.onShared = async function (sh) {
     try { const id = uid(); await putPhoto(id, await shrinkImage(await (await fetch(url)).blob(), 2000)); images.push(id); } catch (e) { }
   }
   commForm(curP || active[0], null, [{ k: 'proj', label: 'Έργο', type: 'select', options: names, projects: active }],
-    { proj: curP ? `${curP.name} (${curP.code})` : names[0], channel: guess, text, images });
+    { proj: (x => `${x.name} (${x.code})`)(curP || byName || active[0]), channel: guess, text, images });
 };
 
 // Κοινοποίηση από Google Maps → διεύθυνση έργου.
@@ -2006,6 +2047,7 @@ function act(a, ds = {}) {
       touch(p); toast('Το στιγμιότυπο μπήκε στην επικοινωνία');
     })(); break;
     case 'fromContacts': loadContacts('client'); break;
+    case 'syncContacts': if (NATIVE) loadContacts('sync'); break;
     case 'partners': go({ view: 'partners' }); break;
     case 'partnerContacts': loadContacts('partner'); break;
     case 'editPartner': {

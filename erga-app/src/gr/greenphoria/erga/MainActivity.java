@@ -185,8 +185,7 @@ public class MainActivity extends Activity {
             JSONObject o = new JSONObject();
             CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
             CharSequence subj = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
-            String text = (subj != null ? subj + "\n" : "") + (t != null ? t : "");
-            o.put("text", text.trim());
+            StringBuilder sb = new StringBuilder((subj != null ? subj + "\n" : "") + (t != null ? t : ""));
             JSONArray imgs = new JSONArray();
             java.util.List<Uri> uris = new ArrayList<>();
             if (Intent.ACTION_SEND.equals(a)) {
@@ -198,6 +197,17 @@ public class MainActivity extends Activity {
             }
             for (Uri u : uris) {
                 String mime = getContentResolver().getType(u);
+                // A chat exported from WhatsApp arrives as a .txt file: its text goes into the message.
+                if (mime != null && mime.startsWith("text/")) {
+                    try (InputStream in = getContentResolver().openInputStream(u)) {
+                        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                        byte[] b = new byte[65536];
+                        int n;
+                        while ((n = in.read(b)) > 0 && buf.size() < 400000) buf.write(b, 0, n);
+                        sb.append(sb.length() > 0 ? "\n\n" : "").append(new String(buf.toByteArray(), StandardCharsets.UTF_8));
+                    } catch (Exception ignored) { }
+                    continue;
+                }
                 if (mime == null || !mime.startsWith("image/")) continue;
                 try (InputStream in = getContentResolver().openInputStream(u)) {
                     ByteArrayOutputStream buf = new ByteArrayOutputStream();
@@ -207,8 +217,10 @@ public class MainActivity extends Activity {
                     imgs.put("data:" + mime + ";base64," + Base64.encodeToString(buf.toByteArray(), Base64.NO_WRAP));
                 } catch (Exception ignored) { }
             }
+            String text = sb.toString().trim();
+            o.put("text", text);
             o.put("images", imgs);
-            if (text.trim().isEmpty() && imgs.length() == 0) return null;
+            if (text.isEmpty() && imgs.length() == 0) return null;
             return o.toString();
         } catch (Exception e) {
             return null;
