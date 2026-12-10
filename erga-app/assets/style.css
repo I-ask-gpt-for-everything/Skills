@@ -184,6 +184,9 @@ details.more summary { color: var(--green); font-weight: 600; padding: 10px 2px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg button span { display: block; font-weight: 400; opacity: .8; font-size: .8rem; line-height: 1.1; }
 .seg button.on { background: #fff; color: var(--green); }
+/* τρεις κατηγορίες (κήποι, φυτοδοχεία, μελέτες): κάθε κουμπί όσο το όνομά του, για να χωράνε με μεγάλα γράμματα */
+.seg { gap: 3px; } .seg button { flex: 1 1 auto; font-size: .9rem; padding: 8px 4px; }
+.badge.wrap { white-space: normal; }
 @media print {
   #print .brandlogo { height: 20mm; width: auto; display: block; margin-left: auto; }
   #print .brandname { font-size: 16pt; font-weight: 800; letter-spacing: .18em; color: #2f5d3a; }
