@@ -191,3 +191,11 @@ details.more summary { color: var(--green); font-weight: 600; padding: 10px 2px;
   #print .brandlogo { height: 20mm; width: auto; display: block; margin-left: auto; }
   #print .brandname { font-size: 16pt; font-weight: 800; letter-spacing: .18em; color: #2f5d3a; }
 }
+/* Έξοδα: μεγάλα εικονίδια, σαν φάκελοι */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4em, 1fr)); gap: 10px; }
+.tile { border: 1px solid var(--line); background: #fff; border-radius: 16px; padding: 12px 4px 10px; text-align: center; color: var(--ink);
+  font: inherit; font-size: .92rem; font-weight: 600; line-height: 1.15; min-width: 0; }
+.tile b { display: block; font-size: 2.2rem; line-height: 1.15; margin-bottom: 6px; font-weight: 400; }
+.tile small { display: block; margin-top: 4px; color: var(--mute); font-weight: 400; font-size: .8rem; }
+.tile:active { background: var(--leaf); }
+.bigbtns { margin-bottom: 12px; } .bigbtns .btn { flex: 1 1 8em; font-size: 1.08rem; padding: 14px 10px; }
