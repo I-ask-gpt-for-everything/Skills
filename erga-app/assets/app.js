@@ -445,10 +445,6 @@ function quantCard(p, q, inSub) {
     ${q.lines.length && q.unit !== 'λίστα' ? `<div class="qtot"><b>${fmtN(tot)} ${q.unit}</b>${vol ? `<span>${fmtN(vol, 3)} m³</span>` : ''}${kg ? `<span><b>${fmtN(kg / 1000)} τόνοι</b> (${fmtN(kg, 0)} κιλά)</span>` : ''}</div>` : ''}
     ${q.notes ? `<div class="mute" style="margin-top:8px;white-space:pre-wrap">${esc(q.notes)}</div>` : ''}</div>`;
 }
-function quantsSec(p) {
-  return `<div class="btns"><button class="btn sm" data-a="newQuant">＋ Υλικό</button></div>
-  ${p.quants.map(q => quantCard(p, q)).join('') || `<div class="empty">Γράψε τις μετρήσεις όπως στο χαρτί:<br>«Πλατεία 4x4», «Διάδρομοι 16 x 70εκ».<br>Η εφαρμογή βγάζει τα m², τα m³ και τους τόνους.</div>`}`;
-}
 function newQuantMenu(sid) {
   openSheet(`<h2><span>Τι μετράς;</span><button data-a="close">✕</button></h2><div class="menu">
     ${QTY_PRESETS.map((x, i) => `<button data-a="newQuantKind" data-i="${i}" data-sid="${sid || ''}">${esc(x.name)} <span class="mute small">${x.unit}${x.thick ? ` · ${x.thick} εκ. × ${x.dens}` : ''}</span></button>`).join('')}
@@ -714,27 +710,28 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα 1.17</div>`;
+  <div class="mute small" style="text-align:center">Έργα 1.18</div>`;
 }
 
 /* ---------- project ---------- */
-const SECTIONS = [['info', 'Στοιχεία'], ['build', 'Κατασκευή'], ['quants', 'Ποσότητες'], ['plants', 'Φυτά'], ['subs', 'Υποέργα'], ['diary', 'Ημερολόγιο'],
-  ['comms', 'Επικοινωνία'], ['photos', 'Φωτογραφίες'], ['todos', 'Εκκρεμότητες'], ['finance', 'Οικονομικά']];
-
 // Μελέτες: απλές· η επικοινωνία και τα σχέδια γίνονται σε project του Claude.
 const STUDY_SECTIONS = [['info', 'Στοιχεία'], ['finance', 'Οικονομικά']];
 
 const POT_SECTIONS = [['info', 'Στοιχεία'], ['pots', 'Φυτοδοχεία'], ['diary', 'Ημερολόγιο'], ['comms', 'Επικοινωνία'],
   ['photos', 'Φωτογραφίες'], ['finance', 'Οικονομικά']];
 
-function sectionsOf(p) { return p.kind === 'pot' ? POT_SECTIONS : p.kind === 'study' ? STUDY_SECTIONS : SECTIONS; }
+function sectionsOf(p) { return p.kind === 'pot' ? POT_SECTIONS : p.kind === 'study' ? STUDY_SECTIONS : GARDEN_SECTIONS; }
 function projectView(v) {
   const p = proj(v.id);
   if (!p) { stack.pop(); return homeView(cur()); }
-  const sec = v.sec || 'info';
-  const secs = sectionsOf(p);
-  const body = { build: buildSec, info: p.kind === 'pot' ? potInfoSec : p.kind === 'study' ? studyInfoSec : infoSec, pots: potsSec, quants: quantsSec, subs: subsSec, diary: diarySec, comms: commsSec, stages: stagesSec, plants: plantsSec, finance: financeSec, photos: photosSec, todos: todosSec }[sec](p);
-  const fab = { build: 'addWork', pots: 'addPot', quants: 'newQuant', diary: 'addDiary', comms: 'addComm', plants: 'addPlant', finance: 'expSheet', photos: 'addPhoto' }[sec];
+  const secs = sectionsOf(p), garden = p.kind === 'garden';
+  let sec = v.sec || 'info';
+  if (garden) sec = SEC_MAP[sec] || sec;   // παλιές σελίδες (Κατασκευή, Φυτά…) → οι 4 νέες
+  if (!secs.some(s => s[0] === sec)) sec = 'info';
+  v.sec = sec;
+  const body = garden ? { info: infoSecGarden, log: logSec, plan: planSec, finance: moneySecGarden }[sec](p)
+    : { info: p.kind === 'pot' ? potInfoSec : studyInfoSec, pots: potsSec, diary: diarySec, comms: commsSec, finance: financeSec, photos: photosSec }[sec](p);
+  const fab = garden ? (sec === 'info' ? '' : 'addMenu') : { pots: 'addPot', diary: 'addDiary', comms: 'addComm', finance: 'expSheet', photos: 'addPhoto' }[sec];
   return `<div class="stick"><header class="top"><button class="ib" data-a="back">←</button>
     <h1>${esc(p.name)}<small>${esc([p.client.name, p.archived ? 'στο αρχείο' : ''].filter(Boolean).join(' · '))}</small></h1>
     <button class="ib" data-a="claude" title="Claude">✦</button><button class="ib" data-a="projMenu">⋮</button></header>
@@ -755,38 +752,6 @@ function intlPhone(phone) {
 }
 function viberLink(phone) { return 'viber://chat?number=' + encodeURIComponent(intlPhone(phone)); }
 function waLink(phone) { return 'https://wa.me/' + intlPhone(phone).replace(/\D/g, ''); }
-function infoSec(p) {
-  const c = p.client, si = currentStage(p), na = nextAppointment(p);
-  const plan = p.photos.find(x => x.cat === 'Σχέδιο');
-  const actions = [
-    c.phone && `<a class="act" href="${esc(telLink(c.phone))}">📞 Κλήση</a>`,
-    c.phone && `<a class="act" href="${esc(viberLink(c.phone))}">💬 Viber</a>`,
-    c.phone && `<a class="act" href="${esc(waLink(c.phone))}">🟢 WhatsApp</a>`,
-    c.email && `<a class="act" href="mailto:${esc(c.email)}">✉️ Email</a>`,
-    (c.address || c.geo || p.location) && `<a class="act" href="${esc(mapHref(p))}">📍 Χάρτης</a>`,
-  ].filter(Boolean).join('');
-  const kv = (rows) => `<dl class="kv">${rows.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') || '<dd class="mute">—</dd>'}</dl>`;
-  return `<div class="stats">
-      <div class="stat" data-a="sec" data-k="build">${(() => { const b = buildNow(p); return b ? `<div class="n">${b.icon} ${p.build[b.k]?.state || '⬜'}</div><div class="l">${esc(b.name)}</div>` : '<div class="n">🟢</div><div class="l">Η κατασκευή τελείωσε</div>'; })()}</div>
-      <div class="stat"><div class="n">${na ? fmtDate(na.date).slice(0, 5) : '—'}</div><div class="l">${na ? esc(`${na.time || ''} ${na.title || na.type}`) : 'Κανένα ραντεβού'}</div></div>
-      <div class="stat"><div class="n">${p.plants.reduce((s, x) => s + num(x.qty), 0) || '—'}</div><div class="l">Φυτά (${p.plants.length} είδη)</div></div>
-      <div class="stat"><div class="n">${p.todos.filter(t => !t.done).length}</div><div class="l">Ανοιχτές εκκρεμότητες</div></div></div>
-    ${costCard(p)}
-    <div class="card"><h3><span class="sp">👤 Πελάτης</span>${NATIVE ? '<button class="act" data-a="syncContacts">🔄</button>' : ''}<button class="act" data-a="editInfo">✎</button></h3>
-      <div class="t">${esc(c.name || '—')}</div>
-      ${kv([['Τηλέφωνο', c.phone], ['Email', c.email], ['Διεύθυνση', addrText(c.address)], ['Σημειώσεις', c.notes]])}
-      ${actions ? `<div class="btns">${actions}</div>` : ''}</div>
-    <div class="card"><h3><span class="sp">🌿 Έργο</span><button class="act" data-a="editInfo">✎</button></h3>
-      ${kv([['Κωδικός', p.code], ['Τοποθεσία', p.location], ['Έκταση (m²)', p.area], ['Ημ. έναρξης', fmtDate(p.start)], ['Φάκελος NAS', p.nas]])}</div>
-    <div class="card"><h3><span class="sp">🗺 Γενικό σχέδιο</span><button class="act" data-a="addPlan">${plan ? 'Αλλαγή' : '＋ Προσθήκη'}</button></h3>
-      ${plan ? `<div class="plan"><img data-photo="${plan.id}" data-a="viewPhoto" data-id="${plan.id}" alt=""></div><div class="mute small">${esc(plan.caption || '')}</div>`
-        : '<div class="mute">Φωτογραφία ή εικόνα του master plan (από τη συλλογή ή το NAS).</div>'}</div>
-    <div class="card"><h3><span class="sp">📝 Brief πελάτη</span><button class="act" data-a="editBrief">✎</button></h3>
-      ${kv([['Επιθυμίες', p.brief.wishes], ['Χρήσεις', p.brief.uses], ['Στυλ / αναφορές', p.brief.style], ['Συντήρηση', p.brief.care], ['Budget-στόχος', p.brief.budget]])}</div>
-    <div class="card"><h3><span class="sp">☀️ Δεδομένα τόπου</span><button class="act" data-a="editSite">✎</button></h3>
-      ${kv([['Προσανατολισμός', p.site.sun], ['Έδαφος', p.site.soil], ['Νερό', p.site.water], ['Ρεύμα', p.site.power], ['Υπάρχουσα βλάστηση', p.site.existing]])}</div>`;
-}
-
 function clientActions(p) {
   const c = p.client;
   return [
@@ -797,36 +762,284 @@ function clientActions(p) {
     (c.address || c.geo || p.location) && `<a class="act" href="${esc(mapHref(p))}">📍 Χάρτης</a>`,
   ].filter(Boolean).join('');
 }
-// Έξοδα του έργου ανά φάση κατασκευής, για τα Στοιχεία: υλικά (κατηγορίες της φάσης + έξοδα των ημερών της) και εργατικά.
+/* ---------- 1.18: ο κήπος σε 4 σελίδες: Έργο · Ημερολόγιο · Σχέδιο · Χρήματα ---------- */
+// Κάθε έξοδο έχει μία ταξινόμηση: τη φάση (ή «Γενικά»). Τα παλιά έξοδα βρίσκουν τη φάση τους από την κατηγορία ή τη μέρα εργασίας.
+const GARDEN_SECTIONS = [['info', 'Έργο'], ['log', 'Ημερολόγιο'], ['plan', 'Σχέδιο'], ['finance', 'Χρήματα']];
+const GEN = { k: 'gen', icon: '🧾', name: 'Γενικά', tasks: [], cats: [] };
+const PHASES = [...BUILD, GEN];
+const SEC_MAP = { build: 'log', diary: 'log', comms: 'log', photos: 'log', plants: 'plan', quants: 'plan', subs: 'plan', todos: 'plan', stages: 'info' };
+const QUICK_EXP = [['☕', 'Καφέδες', 'Καφέδες / κολατσιό'], ['⛽', 'Βενζίνη', 'Βενζίνη'], ['🚚', 'Μεταφορά', 'Μεταφορικά'], ['🔩', 'Βίδες κ.λπ.', 'Μικροϋλικά']];
+const phaseBy = k => PHASES.find(b => b.k === k) || GEN;
+function phaseOf(p, i) {
+  if (i.phase && PHASES.some(b => b.k === i.phase)) return i.phase;
+  const b = BUILD.find(x => x.cats.includes(i.cat)); if (b) return b.k;
+  if (i.wk) { const e = p.work.find(x => x.id === i.wk); if (e && BUILD.some(x => x.k === e.stage)) return e.stage; }
+  return 'gen';
+}
+// Έξοδα ανά φάση: υλικά / έξοδα (ό,τι πληρώθηκε) και εργατικά (τα μεροκάματα που αναλογούν, πληρωμένα ή όχι).
 function costSummary(p) {
-  const rows = BUILD.map(b => ({ b, lab: 0, mat: 0 })), other = {};
-  const stageOf = Object.fromEntries(p.work.map(e => [e.id, e.stage]));
-  const add = (k, v) => { other[k] = (other[k] || 0) + v; };
+  const rows = PHASES.map(b => ({ b, lab: 0, mat: 0, items: [], days: new Set() })), R = k => rows.find(r => r.b.k === k);
   for (const i of p.finance.items) {
     if (i.type !== 'Έξοδο' || i.planned || i.wid) continue;
-    const r = rows.find(x => x.b.cats.includes(i.cat)) || rows.find(x => x.b.k === stageOf[i.wk]);
-    if (r) r.mat += num(i.amount); else add(i.cat || 'Χωρίς κατηγορία', num(i.amount));
+    const r = R(phaseOf(p, i)); r.mat += num(i.amount); r.items.push(i);
   }
-  for (const w of p.finance.workers) for (const l of workerLedger(p, w)) {
-    const r = l.src === 'work' && rows.find(x => x.b.k === l.stage);
-    if (r) r.lab += l.cost; else add('Εργατικά', l.cost);
+  for (const w of p.finance.workers) for (const l of workerLedger(p, w)) R(l.src === 'work' && BUILD.some(b => b.k === l.stage) ? l.stage : 'gen').lab += l.cost;
+  for (const e of p.work) { const r = R(BUILD.some(b => b.k === e.stage) ? e.stage : 'gen'); e.dates.forEach(d => r.days.add(d)); }
+  const total = rows.reduce((s, r) => s + r.lab + r.mat, 0);
+  return { rows, total };
+}
+function gardenMoney(p) {
+  const f = finance(p), c = costSummary(p), fin = p.finance;
+  const deal = num(fin.agreed) || f.offer;
+  const owed = fin.workers.reduce((s, w) => s + Math.max(0, workerCalc(p, w).owed), 0);
+  return { f, c, deal, dealIsOffer: !num(fin.agreed) && fin.offerState !== 'Εγκρίθηκε', inc: f.inc, spent: c.total, toGet: deal - f.inc, owed, result: deal - c.total };
+}
+function quickAdd() {
+  return `<div class="quick">
+    <button class="btn" data-a="gExp"><b>💸</b>Έξοδο</button><button class="btn" data-a="addWork"><b>👷</b>Μέρα δουλειάς</button>
+    <button class="btn alt" data-a="addFin" data-type="Είσπραξη"><b>💶</b>Είσπραξη</button><button class="btn alt" data-a="addNote"><b>📝</b>Σημείωση / 📷</button></div>`;
+}
+function addMenu() {
+  openSheet(`<h2><span>Τι να γράψω;</span><button data-a="close">✕</button></h2>${quickAdd()}`);
+}
+function moneyStats(m) {
+  return `<div class="stats s4">
+    <div class="stat" data-a="sec" data-k="finance"><div class="n">${m.deal ? money(m.deal) : '—'}</div><div class="l">${m.dealIsOffer && m.deal ? 'Προσφορά' : 'Συμφωνία'}</div></div>
+    <div class="stat" data-a="sec" data-k="finance"><div class="n pos">${money(m.inc)}</div><div class="l">Εισέπραξα</div></div>
+    <div class="stat" data-a="sec" data-k="finance"><div class="n">${money(m.spent)}</div><div class="l">Ξόδεψα</div></div>
+    <div class="stat" data-a="sec" data-k="finance"><div class="n ${m.toGet > 0.005 ? 'neg' : ''}">${m.deal ? money(m.toGet) : '—'}</div><div class="l">Μένει να πάρω</div></div></div>`;
+}
+function infoSecGarden(p) {
+  const c = p.client, na = nextAppointment(p), m = gardenMoney(p), now = buildNow(p), actions = clientActions(p);
+  const open = p.todos.filter(t => !t.done).length;
+  return `${quickAdd()}
+    ${moneyStats(m)}
+    ${m.deal || m.spent ? `<div class="mute small" style="margin:-4px 2px 10px">${m.deal ? `Κέρδος (συμφωνία − έξοδα μέχρι τώρα): <b style="color:${m.result < 0 ? 'var(--warn)' : 'var(--ok)'}">${money(m.result)}</b>` : ''}
+      ${m.owed > 0.005 ? ` <span class="badge warn wrap">χρωστάω σε εργάτες ${money(m.owed)}</span>` : ''}</div>` : ''}
+    <div class="card"><h3><span class="sp">🛠 Φάσεις</span></h3>
+      ${m.c.rows.filter(r => r.b !== GEN || r.lab + r.mat).map(r => { const st = p.build[r.b.k]?.state || '⬜', sum = r.lab + r.mat;
+        return `<div class="prow ${r.b === now ? 'now' : ''}" data-a="logPhase" data-k="${r.b.k}">
+          ${r.b === GEN ? '<span class="st bst" style="background:none">🧾</span>' : `<button class="st bst" data-a="cycleBuild" data-k="${r.b.k}" title="${STATE_NAMES[st]}">${st}</button>`}
+          <div class="grow"><div class="t">${esc(r.b.name)}</div>${r.days.size ? `<div class="mute small">${dayN(r.days.size)}</div>` : ''}</div>
+          <div class="fa">${sum ? money(sum) : '<span class="mute">—</span>'}</div></div>`; }).join('')}
+      <div class="mute small" style="margin-top:6px">Πάτα το ⬜ για την κατάσταση· πάτα τη φάση για το ημερολόγιό της.</div></div>
+    <div class="card"><h3><span class="sp">👤 ${esc(c.name || 'Πελάτης')}</span>${NATIVE ? '<button class="act" data-a="syncContacts">🔄</button>' : ''}<button class="act" data-a="editInfo">✎</button></h3>
+      <div class="mute">${esc([c.phone, p.location, addrText(c.address)].filter(Boolean).join(' · ') || '—')}</div>
+      ${actions ? `<div class="btns" style="margin-bottom:0">${actions}</div>` : ''}</div>
+    ${na || open ? `<div class="card" data-a="sec" data-k="${na ? 'log' : 'plan'}">${na ? `<div>📅 <b>${fmtDate(na.date, true)} ${esc(na.time || '')}</b> ${esc(na.title || na.type)}</div>` : ''}
+      ${open ? `<div>☐ ${open} ${open === 1 ? 'εκκρεμότητα' : 'εκκρεμότητες'}</div>` : ''}</div>` : ''}`;
+}
+
+/* Ημερολόγιο: όλα μαζί με τη σειρά των ημερομηνιών. */
+function logEntries(p) {
+  const E = [];
+  for (const e of p.work) E.push({ date: e.dates[e.dates.length - 1] || '', kind: 'work', phase: e.stage, e });
+  for (const i of p.finance.items) {
+    if (i.planned || i.wk) continue;   // ό,τι γράφτηκε μέσα σε μέρα δουλειάς φαίνεται μέσα σε αυτήν
+    if (i.type === 'Είσπραξη') E.push({ date: i.date, kind: 'inc', i });
+    else E.push({ date: i.date, kind: i.wid ? 'pay' : 'exp', phase: i.wid ? '' : phaseOf(p, i), i });
   }
-  const total = rows.reduce((s, r) => s + r.lab + r.mat, 0) + Object.values(other).reduce((s, v) => s + v, 0);
-  return { rows, other, total };
+  for (const d of p.diary) E.push({ date: d.date, time: d.time, kind: 'note', d });
+  for (const m of p.comms) E.push({ date: m.date, time: m.time, kind: 'comm', m });
+  for (const w of p.finance.workers) for (const d of w.days) E.push({ date: d.date, kind: 'wday', w, d });
+  const loose = {};
+  for (const x of p.photos) if (!x.nid && !['Σχέδιο', 'Έγγραφο'].includes(x.cat)) (loose[x.date || ''] ||= []).push(x);
+  for (const [date, list] of Object.entries(loose)) E.push({ date, kind: 'photos', list });
+  return E;
 }
-function costCard(p) {
-  const c = costSummary(p), f = finance(p);
-  if (!c.total && !f.offer) return '';
-  const oth = Object.entries(c.other).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
-  const othSum = oth.reduce((s, [, v]) => s + v, 0);
-  return `<div class="card" data-a="sec" data-k="build"><h3><span class="sp">💶 Έξοδα έργου</span><span class="act">→</span></h3>
-    ${c.rows.map(r => `<div class="frow"><div class="row wrap"><div class="grow">${r.b.icon} ${esc(r.b.name)}</div><div class="fa">${r.lab + r.mat ? money(r.lab + r.mat) : '<span class="mute">—</span>'}</div></div>
-      ${r.lab && r.mat ? `<div class="mute small">υλικά ${money(r.mat)} · εργατικά ${money(r.lab)}</div>` : r.lab ? '<div class="mute small">εργατικά</div>' : ''}</div>`).join('')}
-    ${othSum ? `<div class="frow"><div class="row wrap"><div class="grow">🧾 Λοιπά</div><div class="fa">${money(othSum)}</div></div>
-      <div class="mute small">${oth.map(([k, v]) => `${esc(k)} ${money(v)}`).join(' · ')}</div></div>` : ''}
-    <div class="frow tot"><div class="row wrap"><div class="grow">Σύνολο εξόδων</div><div class="fa">${money(c.total)}</div></div>
-      ${f.offer ? `<div class="mute small">προσφορά ${money(f.offer)} · μένουν ${money(f.offer - c.total)}</div>` : ''}</div></div>`;
+const LOG_F = [['all', 'Όλα'], ['work', '👷 Μέρες'], ['money', '💶 Χρήματα'], ['note', '📝 Σημειώσεις']];
+function logItem(p, x) {
+  const amt = (v, cls) => `<div class="fa ${cls || ''}">${v}</div>`;
+  if (x.kind === 'work') {
+    const e = x.e, b = phaseBy(e.stage), n = e.dates.length * (e.half ? 0.5 : 1), ex = workExpenses(p, e);
+    let lab = 0;
+    const who = e.who.map(id => { const w = workerOf(p, id); if (!w) return ''; const rate = num((e.wages || {})[id] || w.wage); lab += rate * n;
+      return `${esc(w.name)}${rate ? ` ${money(rate * n)}` : ''}${(e.paid || []).includes(id) ? ' ✓' : ''}`; }).filter(Boolean);
+    const exSum = ex.reduce((s, i) => s + num(i.amount), 0);
+    return `<div class="item log" data-a="editWork" data-id="${e.id}"><div class="row"><div class="grow">
+      <div class="t">👷 ${b.icon} ${esc(b.name)}${e.task ? ' · ' + esc(e.task) : ''}</div>
+      ${e.dates.length > 1 || e.half ? `<div class="mute small">${e.dates.map(d => fmtDate(d).slice(0, 5)).join(', ')}${e.half ? ' · μισή μέρα' : ''}</div>` : ''}
+      <div class="small">με: ${who.join(', ') || 'μόνος'}</div>
+      ${ex.map(i => `<div class="small">💸 ${esc(i.desc || i.small || i.cat || 'έξοδο')} ${money(i.amount)}</div>`).join('')}
+      ${e.note ? `<div class="mute small">${esc(e.note)}</div>` : ''}</div>${lab + exSum ? amt('−' + money(lab + exSum), 'mute') : ''}</div></div>`;
+  }
+  if (x.kind === 'exp') { const b = phaseBy(x.phase);
+    return `<div class="item log" data-a="editFin" data-id="${x.i.id}"><div class="row"><div class="grow"><div class="t">💸 ${esc(x.i.desc || x.i.small || x.i.cat || 'Έξοδο')}</div>
+      <div class="mute small">${b.icon} ${esc(b.name)}</div></div>${amt('−' + money(x.i.amount), 'neg')}</div></div>`; }
+  if (x.kind === 'pay') return `<div class="item log" data-a="editFin" data-id="${x.i.id}"><div class="row"><div class="grow"><div class="t">👷 Πληρωμή ${esc(x.i.desc || '')}</div>
+      <div class="mute small">μεροκάματα${x.i.method ? ' · ' + esc(x.i.method) : ''}</div></div>${amt(money(x.i.amount), 'mute')}</div></div>`;
+  if (x.kind === 'inc') return `<div class="item log" data-a="editFin" data-id="${x.i.id}"><div class="row"><div class="grow"><div class="t">💶 ${esc(x.i.cat || 'Είσπραξη')}</div>
+      ${x.i.desc || x.i.method ? `<div class="mute small">${esc([x.i.desc, x.i.method].filter(Boolean).join(' · '))}</div>` : ''}</div>${amt('+' + money(x.i.amount), 'pos')}</div></div>`;
+  if (x.kind === 'note') { const d = x.d, ph = p.photos.filter(y => y.nid === d.id);
+    const icon = { 'Ραντεβού': '📅', 'Επίσκεψη στο έργο': '🚶', 'Τηλεφώνημα': '📞' }[d.type] || '📝';
+    return `<div class="item log" data-a="editNote" data-id="${d.id}"><div class="row"><div class="grow">
+      <div class="clip short"><b>${icon}</b> ${esc(d.title || d.type)}</div>${d.text ? `<div class="clip short small">${esc(d.text)}</div>` : ''}
+      ${d.time && d.type !== 'Σημείωση' ? `<div class="mute small">${esc(d.time)}${d.place ? ' · ' + esc(d.place) : ''}</div>` : ''}</div>
+      ${d.type !== 'Σημείωση' && d.time ? `<button class="act" data-a="toCal" data-pid="${p.id}" data-id="${d.id}" title="Στο ημερολόγιο του κινητού">＋📆</button>` : ''}</div>
+      ${ph.length ? `<div class="grid" style="margin-top:6px">${ph.map(y => `<button class="ph" data-a="viewPhoto" data-id="${y.id}"><img data-photo="${y.id}" alt=""></button>`).join('')}</div>` : ''}</div>`; }
+  if (x.kind === 'comm') { const m = x.m;
+    return `<div class="item log" data-a="editComm" data-id="${m.id}"><div class="mute small">💬 ${esc(m.channel)} · ${m.dir === 'Προς πελάτη' ? '→ πελάτη' : '← πελάτη'}</div>
+      ${m.subject ? `<div class="t">${esc(m.subject)}</div>` : ''}${m.text ? `<div class="clip short">${esc(m.text)}</div>` : ''}
+      ${(m.images || []).length ? `<div class="grid" style="margin-top:6px">${m.images.map(id => `<button class="ph" data-a="msgImg" data-id="${id}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}</div>`; }
+  if (x.kind === 'wday') return `<div class="item log" data-a="editWorkDay" data-w="${x.w.id}" data-id="${x.d.id}"><div class="t">👷 ${esc(x.w.name)}</div>
+      <div class="mute small">μεροκάματο${x.d.wage ? ' ' + money(x.d.wage) : ''}${x.d.note ? ' · ' + esc(x.d.note) : ''}</div></div>`;
+  if (x.kind === 'photos') return `<div class="grid log">${x.list.map(y => `<button class="ph" data-a="viewPhoto" data-id="${y.id}"><img data-photo="${y.id}" alt=""></button>`).join('')}</div>`;
+  return '';
 }
+function logSec(p) {
+  const f = ui.logF || 'all', ph = ui.logPhase || '', t = today();
+  const kinds = { all: null, work: ['work', 'wday', 'pay'], money: ['exp', 'inc', 'pay'], note: ['note', 'comm', 'photos'] }[f];
+  let E = logEntries(p).filter(x => (!kinds || kinds.includes(x.kind)) && (!ph || x.phase === ph));
+  const up = E.filter(x => x.kind === 'note' && x.d.type !== 'Σημείωση' && !x.d.done && (x.date || '') > t).sort(byDateAsc);
+  E = E.filter(x => !up.includes(x)).sort(byDateDesc);
+  const days = []; for (const x of E) { const g = days[days.length - 1]; if (g && g.date === x.date) g.list.push(x); else days.push({ date: x.date, list: [x] }); }
+  const b = ph && phaseBy(ph), sum = ph ? costSummary(p).rows.find(r => r.b.k === ph) : null;
+  return `<div class="chips flat">${LOG_F.map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-a="logF" data-k="${k}">${l}</button>`).join('')}
+      ${b ? `<button class="chip on" data-a="logPhase" data-k="">${b.icon} ${esc(b.name)} ✕</button>` : ''}</div>
+    ${b ? `<div class="mute small" style="margin:0 2px 8px">${sum.days.size ? dayN(sum.days.size) + ' · ' : ''}${money(sum.lab + sum.mat)}${sum.lab && sum.mat ? ` (υλικά ${money(sum.mat)} · εργατικά ${money(sum.lab)})` : ''}
+      <button class="act" data-a="${ph === 'gen' ? 'gExp' : 'addWork'}" data-k="${ph}">＋ ${ph === 'gen' ? 'έξοδο' : 'μέρα'}</button></div>` : ''}
+    ${up.length ? `<div class="group">Επερχόμενα</div>${up.map(x => `<div class="dayg"><div class="dh">${fmtDate(x.date, true)}</div>${logItem(p, x)}</div>`).join('')}` : ''}
+    ${days.map(g => `<div class="dayg"><div class="dh">${g.date ? fmtDate(g.date, true) : 'Χωρίς ημερομηνία'}</div>${g.list.map(x => logItem(p, x)).join('')}</div>`).join('')
+      || `<div class="empty">${ph || f !== 'all' ? 'Τίποτα εδώ ακόμη.' : 'Το ημερολόγιο του έργου είναι άδειο.<br>Με το ＋ γράφεις έξοδα, μέρες δουλειάς, εισπράξεις και σημειώσεις.'}</div>`}`;
+}
+
+/* Σχέδιο: τι πάμε να κάνουμε. */
+function planSec(p) {
+  const plan = p.photos.find(x => x.cat === 'Σχέδιο'), docs = p.photos.filter(x => x.cat === 'Έγγραφο');
+  const kv = rows => rows.filter(r => r[1]).map(([k, v]) => `<div><span class="mute">${k}:</span> <span style="white-space:pre-wrap">${esc(v)}</span></div>`).join('');
+  const wants = kv([['Επιθυμίες', p.brief.wishes], ['Σημειώσεις', p.client.notes], ['Χρήσεις', p.brief.uses], ['Στυλ', p.brief.style], ['Συντήρηση', p.brief.care], ['Budget', p.brief.budget],
+    ['Ηλιασμός', p.site.sun], ['Νερό', p.site.water], ['Έδαφος', p.site.soil], ['Ρεύμα', p.site.power], ['Υπάρχουσα βλάστηση', p.site.existing]]);
+  const list = [...p.plants].sort((a, b) => (a.code || '~').localeCompare(b.code || '~', 'el', { numeric: true }) || (a.latin || '').localeCompare(b.latin || ''));
+  const qty = p.plants.reduce((s, x) => s + num(x.qty), 0);
+  const open = p.todos.filter(t => !t.done), done = p.todos.filter(t => t.done);
+  const todo = t => `<div class="chk ${t.done ? 'done' : ''}"><input type="checkbox" data-a="toggleTodo" data-id="${t.id}" ${t.done ? 'checked' : ''}>
+    <div class="grow" data-a="editTodo" data-id="${t.id}">${esc(t.text)}${t.due ? `<div class="mute small">έως ${fmtDate(t.due)}</div>` : ''}</div></div>`;
+  p.subs.forEach(fixSub);
+  return `<div class="card"><h3><span class="sp">🗺 Σχέδιο</span><button class="act" data-a="addPlan">${plan ? 'Αλλαγή' : '＋'}</button></h3>
+      ${plan ? `<div class="plan"><img data-photo="${plan.id}" data-a="viewPhoto" data-id="${plan.id}" alt=""></div>${plan.caption ? `<div class="mute small">${esc(plan.caption)}</div>` : ''}`
+        : '<div class="mute">Το σχέδιο του κήπου (εικόνα ή φωτογραφία).</div>'}
+      ${docs.length ? `<div class="grid" style="margin-top:8px">${docs.map(x => `<button class="ph" data-a="viewPhoto" data-id="${x.id}"><img data-photo="${x.id}" alt=""></button>`).join('')}</div>` : ''}
+      <div class="btns" style="margin-bottom:0"><button class="btn alt sm" data-a="addDoc">＋ Άλλη εικόνα / έγγραφο</button></div></div>
+    <div class="card"><h3><span class="sp">📝 Τι θέλει ο πελάτης</span><button class="act" data-a="editBrief">✎</button></h3>
+      ${wants || '<div class="mute">Επιθυμίες και παρατηρήσεις του πελάτη.</div>'}</div>
+    <div class="card"><h3><span class="sp">🌱 Φυτά</span>${qty ? `<span class="badge">${fmtN(qty, 0)} τεμ. · ${p.plants.length} είδη</span>` : ''}</h3>
+      ${list.map(x => `<div class="item plant" data-a="editPlant" data-id="${x.id}">
+        <div class="code">${esc(x.code || '·')}</div>
+        <div><div class="lat">${esc(x.latin || '')}</div><div class="mute small">${esc([x.greek, x.size, x.height && 'Υ ' + x.height].filter(Boolean).join(' · '))}</div></div>
+        <div class="q">${esc(x.qty || '')}</div></div>`).join('') || '<div class="mute">Καμία λίστα ακόμη. Φέρε το Excel ή στείλ\' το με «Κοινοποίηση» → «Έργα».</div>'}
+      <div class="btns" style="margin-bottom:0"><button class="btn sm" data-a="addPlant">＋ Φυτό</button><button class="btn alt sm" data-a="importCsv" data-to="proj">⬆ Excel / CSV</button>
+        <button class="btn alt sm" data-a="fromLib">📚 Φυτολόγιο</button>${p.plants.length ? '<button class="btn alt sm" data-a="exportCsv" data-to="proj">⬇ CSV</button>' : ''}</div></div>
+    <div class="card"><h3>☐ Εκκρεμότητες</h3>
+      <div class="addline"><input id="newTodo" placeholder="Τι μένει να γίνει…" enterkeyhint="done"><button class="btn sm" data-a="addTodo">＋</button></div>
+      ${open.map(todo).join('')}${done.length ? `<div class="group">Έγιναν</div>${done.map(todo).join('')}` : ''}
+      ${p.decisions.length ? `<div class="group">Αποφάσεις</div>${[...p.decisions].sort(byDateDesc).map(d => `<div class="chk" data-a="editDecision" data-id="${d.id}"><div class="grow">✔ ${esc(d.text)}<div class="mute small">${fmtDate(d.date)}</div></div></div>`).join('')}` : ''}</div>
+    <div class="card"><h3><span class="sp">🏗 Υποέργα</span><button class="act" data-a="subNote">＋</button></h3>
+      ${p.subs.map(x => { const ch = x.offers.find(o => o.chosen);
+        return `<div class="item" data-a="subNote" data-id="${x.id}"><div class="t">${esc(x.title)}</div>
+          ${x.notes ? `<div class="clip small">${esc(x.notes)}</div>` : ''}${x.reqs.map(r => `<div class="small">• ${esc(r.text)}</div>`).join('')}
+          ${ch ? `<div class="mute small">${esc(ch.partner || 'συνεργάτης')}${ch.amount ? ' · ' + money(ch.amount) : ''}</div>` : ''}</div>`; }).join('')
+        || '<div class="mute">Πέργκολα, κουζίνα… με τις σημειώσεις τους.</div>'}</div>
+    <div class="group">📏 Ποσότητες</div>
+    ${p.quants.map(q => quantCard(p, q)).join('')}
+    <div class="btns"><button class="btn alt sm" data-a="newQuant">＋ Μέτρηση (m², m³, τόνοι)</button></div>`;
+}
+function subNoteForm(p, x) {
+  const isNew = !x;
+  x ||= fixSub({ id: uid(), title: '', state: 'Ζητήθηκε', created: today() });
+  form({ title: isNew ? 'Νέο υποέργο' : x.title, fields: [{ k: 'title', label: 'Τι', list: 'subKinds' }, { k: 'notes', label: 'Σημειώσεις (διαστάσεις, υλικά, ποιος το φτιάχνει, τιμή)', type: 'big' }],
+    value: { ...x, notes: [x.notes, ...x.reqs.map(r => '• ' + r.text)].filter(Boolean).join('\n') },
+    extra: `<datalist id="subKinds">${SUB_KINDS.map(k => `<option value="${esc(k)}">`).join('')}</datalist>`,
+    onSave: d => { if (!d.title) { alert('Γράψε τι είναι.'); return false; } Object.assign(x, d, { reqs: [] }); if (isNew) p.subs.push(x); },
+    onDelete: isNew ? null : () => { if (!confirmDel(`το «${x.title}»`)) return false; [...x.images, ...x.offers.flatMap(o => o.images || [])].forEach(id => delPhoto(id));
+      p.subs = p.subs.filter(y => y !== x); p.finance.lines = p.finance.lines.filter(l => l.sid !== x.id); p.quants.forEach(q => { if (q.sid === x.id) q.sid = ''; }); } });
+}
+
+/* Χρήματα: συμφωνία, εισπράξεις, έξοδα ανά φάση, εργάτες. Γράφονται από το ＋· εδώ τα βλέπεις. */
+function moneySecGarden(p) {
+  const m = gardenMoney(p), fin = p.finance, bud = fin.budget || {};
+  const recv = fin.items.filter(i => i.type === 'Είσπραξη' && !i.planned).sort(byDateDesc), plan = fin.items.filter(i => i.planned).sort(byDateAsc);
+  const inc = i => `<div class="item" data-a="editFin" data-id="${i.id}" style="padding:8px 10px"><div class="row wrap"><div class="grow"><div>${esc(i.cat || 'Είσπραξη')}${i.desc ? ' · ' + esc(i.desc) : ''}</div>
+    <div class="mute small">${i.planned ? 'αναμένεται ' : ''}${fmtDate(i.date)}${i.method ? ' · ' + esc(i.method) : ''}</div></div>
+    ${i.planned ? `<button class="act" data-a="paidFin" data-id="${i.id}">✓ Πήρα</button>` : ''}<div class="t" style="color:${i.planned ? 'var(--mute)' : 'var(--ok)'}">${money(i.amount)}</div></div></div>`;
+  const phRow = r => { const k = r.b.k, sum = r.lab + r.mat, b = num(bud[k]), open = ui.openCat === 'ph:' + k;
+    if (!sum && !b && r.b === GEN) return '';
+    const wk = p.finance.workers.map(w => { const c = workerLedger(p, w).filter(l => (l.src === 'work' && BUILD.some(x => x.k === l.stage) ? l.stage : 'gen') === k).reduce((s, l) => s + l.cost, 0); return c ? { w, c } : null; }).filter(Boolean);
+    return `<div class="frow"><div class="row wrap" data-a="toggleCat" data-k="ph:${k}"><div class="grow">${r.b.icon} ${esc(r.b.name)}</div><div class="fa">${sum ? money(sum) : '<span class="mute">—</span>'} ${sum ? (open ? '▴' : '▾') : ''}</div></div>
+      ${r.lab && r.mat ? `<div class="mute small">υλικά / έξοδα ${money(r.mat)} · εργατικά ${money(r.lab)}</div>` : r.lab ? '<div class="mute small">εργατικά</div>' : ''}
+      ${b ? `<div class="small">προϋπολογισμός ${money(b)} · ${sum - b > 0.005 ? `<span class="badge warn wrap">πάνω ${money(sum - b)}</span>` : `<span class="mute">μένουν ${money(b - sum)}</span>`}</div>` : ''}
+      ${open ? `<div style="margin-top:6px">${[...r.items].sort(byDateDesc).map(i => `<div class="item" data-a="editFin" data-id="${i.id}" style="padding:8px 10px"><div class="row wrap"><div class="grow">
+          <div>${esc(i.desc || i.small || i.cat || 'Έξοδο')}</div><div class="mute small">${fmtDate(i.date)}${i.wk ? ' · μέρα δουλειάς' : ''}</div></div><div class="t">${money(i.amount)}</div></div></div>`).join('')}
+        ${wk.map(x => `<div class="item" style="padding:8px 10px"><div class="row wrap"><div class="grow">👷 ${esc(x.w.name)}</div><div class="t">${money(x.c)}</div></div></div>`).join('')}
+        ${r.b !== GEN ? `<button class="btn alt sm" data-a="editBudget" data-k="${k}">${b ? '✎' : '＋'} Προϋπολογισμός φάσης</button>` : ''}</div>` : ''}</div>`; };
+  return `<div class="card"><h3><span class="sp">🤝 Συμφωνία</span><button class="act" data-a="editOffer">✎</button></h3>
+      <div class="frow tot" data-a="editOffer" style="border-top:0;margin-top:0"><div class="row wrap"><div class="grow">${m.dealIsOffer && m.deal ? 'Προσφορά' : 'Συμφωνήσαμε'}</div><div class="fa">${m.deal ? money(m.deal) : '<span class="mute">＋ ποσό</span>'}</div></div>
+        <div class="mute small">${esc(fin.offerState || 'Δεν στάλθηκε')}${fin.offerDate ? ' · ' + fmtDate(fin.offerDate) : ''}${num(fin.agreed) && f0(m.f.offer) !== f0(fin.agreed) && m.f.offer ? ' · προσφορά ' + money(m.f.offer) : ''}</div></div>
+      ${fin.notes ? `<div class="mute small" style="white-space:pre-wrap">${esc(fin.notes)}</div>` : ''}</div>
+    <div class="card"><h3><span class="sp">💶 Εισπράξεις</span><span class="badge">${money(m.inc)}</span></h3>
+      ${recv.map(inc).join('') || '<div class="mute">Καμία ακόμη.</div>'}
+      ${plan.length ? `<div class="group">Αναμένονται</div>${plan.map(inc).join('')}` : ''}
+      ${m.deal ? `<div class="frow tot"><div class="row wrap"><div class="grow">Μένει να πάρω</div><div class="fa" style="color:${m.toGet > 0.005 ? 'var(--warn)' : 'var(--ok)'}">${money(m.toGet)}</div></div></div>` : ''}
+      <div class="btns" style="margin-bottom:0"><button class="btn sm" data-a="addFin" data-type="Είσπραξη">＋ Είσπραξη</button><button class="btn alt sm" data-a="addFin" data-type="Είσπραξη" data-planned="1">＋ Δόση που αναμένεται</button></div></div>
+    <div class="card"><h3><span class="sp">💸 Έξοδα ανά φάση</span></h3>
+      ${m.c.rows.map(phRow).join('')}
+      <div class="frow tot"><div class="row wrap"><div class="grow">Σύνολο εξόδων</div><div class="fa">${money(m.spent)}</div></div></div>
+      ${m.deal ? `<div class="row wrap" style="padding:2px"><div class="grow"><b>Κέρδος</b> <span class="mute small">(συμφωνία − έξοδα)</span></div><div class="fa" style="font-weight:700;color:${m.result < 0 ? 'var(--warn)' : 'var(--ok)'}">${money(m.result)}</div></div>` : ''}
+      <div class="btns" style="margin:8px 0 0"><button class="btn sm" data-a="gExp">💸 Έξοδο</button></div></div>
+    ${p.finance.workers.length ? workersCard(p, true) : ''}`;
+}
+const f0 = v => Math.round(num(v) * 100);
+
+// Έξοδο: ποσό, τι ήταν, φάση. Η ημερομηνία (σήμερα) αλλάζει στα «Περισσότερα».
+function gExpForm(p, item, phase) {
+  const x = item || { id: uid(), type: 'Έξοδο', date: today() };
+  let ph = item ? phaseOf(p, item) : phase || ui.lastPhase || (buildNow(p) || BUILD[0]).k;
+  const descs = [...new Set(db.projects.flatMap(q => q.finance.items.filter(i => i.type === 'Έξοδο' && !i.wid).map(i => i.desc)).filter(Boolean))].slice(-80);
+  form({ title: item ? '💸 Έξοδο' : '💸 Νέο έξοδο', saveLabel: item ? 'Αποθήκευση' : 'Καταχώριση',
+    fields: [{ k: 'amount', label: 'Ποσό €', type: 'money' }, { k: 'desc', label: 'Τι ήταν', ph: 'π.χ. χώμα 3 κυβικά', list: 'expDescs' }],
+    value: { amount: x.amount || '', desc: x.desc || x.small || x.cat || '' },
+    extra: `<datalist id="expDescs">${descs.map(d => `<option value="${esc(d)}">`).join('')}</datalist>
+      <div class="qchips">${QUICK_EXP.map(([i, l, v]) => `<button type="button" class="chip" data-q="${esc(v)}">${i} ${esc(l)}</button>`).join('')}</div>
+      <div class="f"><span>Φάση</span><div class="ptiles">${PHASES.map(b => `<button type="button" class="ptile ${b.k === ph ? 'on' : ''}" data-k="${b.k}"><b>${b.icon}</b>${esc(b.name)}</button>`).join('')}</div></div>
+      <details class="more"><summary>Περισσότερα</summary><label class="f"><span>Ημερομηνία</span><input type="date" id="gxDate" value="${esc(x.date || today())}"></label></details>`,
+    onSave: d => {
+      if (!num(d.amount)) { alert('Γράψε το ποσό.'); return false; }
+      Object.assign(x, { amount: d.amount, desc: d.desc, date: $('#gxDate').value || x.date || today(), phase: ph });
+      if (!item) p.finance.items.push(x);
+      ui.lastPhase = ph; toast(`✓ ${money(d.amount)} · ${phaseBy(ph).name}`);
+    },
+    onDelete: item ? () => { if (!confirmDel('το έξοδο')) return false; p.finance.items = p.finance.items.filter(y => y !== item); } : null });
+  const tiles = $('#frm .ptiles');
+  tiles.addEventListener('click', e => { const b = e.target.closest('.ptile'); if (!b) return; ph = b.dataset.k; tiles.querySelectorAll('.ptile').forEach(y => y.classList.toggle('on', y === b)); });
+  $('#frm .qchips').addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (!b) return;
+    $('#frm [name=desc]').value = b.dataset.q; ph = 'gen'; tiles.querySelectorAll('.ptile').forEach(y => y.classList.toggle('on', y.dataset.k === 'gen')); $('#frm [name=amount]').focus(); });
+  if (!item) setTimeout(() => $('#frm [name=amount]')?.focus(), 200);
+}
+// Σημείωση: κείμενο και φωτογραφίες· στα «Περισσότερα» ημερομηνία και αν είναι ραντεβού / επίσκεψη.
+function noteForm(p, d) {
+  const isNew = !d;
+  d ||= { id: uid(), type: 'Σημείωση', date: today(), time: nowTime(), dur: '60' };
+  const mine = p.photos.filter(x => x.nid === d.id).map(x => x.id);
+  formImages = [...mine];
+  form({ title: isNew ? '📝 Σημείωση' : { 'Ραντεβού': '📅 Ραντεβού', 'Επίσκεψη στο έργο': '🚶 Επίσκεψη', 'Τηλεφώνημα': '📞 Τηλεφώνημα' }[d.type] || '📝 Σημείωση',
+    fields: [{ k: 'title', label: 'Τι έγινε / τι είπε ο πελάτης', type: 'textarea' },
+      [{ k: 'date', label: 'Ημερομηνία', type: 'date', more: true }, { k: 'time', label: 'Ώρα', type: 'time', more: true }],
+      { k: 'type', label: 'Είδος', type: 'select', options: DIARY_TYPES, more: true }, { k: 'text', label: 'Περισσότερο κείμενο', type: 'textarea', more: true },
+      { k: 'place', label: 'Τόπος (για ραντεβού)', more: true }, { k: 'done', label: 'Έγινε (για ραντεβού)', type: 'check', more: true }],
+    value: d,
+    extra: `<div class="f"><span>Φωτογραφίες</span><div id="formImgs" class="grid"></div>
+      <div class="btns" style="margin:6px 0 0"><button type="button" class="btn alt sm" data-a="formImgAdd" data-cam="1">📷 Κάμερα</button><button type="button" class="btn alt sm" data-a="formImgAdd">🖼 Συλλογή</button></div></div>`,
+    onSave: v => {
+      if (!v.title && !v.text && !formImages.length) { alert('Γράψε κάτι ή βάλε φωτογραφία.'); return false; }
+      Object.assign(d, v);
+      if (isNew) p.diary.push(d);
+      for (const id of mine.filter(id => !formImages.includes(id))) { p.photos = p.photos.filter(x => x.id !== id); delPhoto(id); thumbs.delete(id); }
+      for (const id of formImages.filter(id => !mine.includes(id))) p.photos.push({ id, date: d.date || today(), cat: 'Πεδίο', caption: (v.title || '').slice(0, 80), nid: d.id });
+    },
+    onDelete: isNew ? null : () => { if (!confirmDel('η σημείωση με τις φωτογραφίες της')) return false;
+      for (const id of mine) { delPhoto(id); thumbs.delete(id); } p.photos = p.photos.filter(x => x.nid !== d.id); p.diary = p.diary.filter(x => x !== d); } });
+  showFormImages();
+}
+
 function studyInfoSec(p) {
   const c = p.client, f = finance(p), actions = clientActions(p);
   const kv = rows => `<dl class="kv">${rows.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') || '<dd class="mute">—</dd>'}</dl>`;
@@ -928,34 +1141,6 @@ function buildStats(p) {
   return out;
 }
 function workExpenses(p, e) { return p.finance.items.filter(i => i.wk === e.id && !i.wid && i.type === 'Έξοδο'); }
-function buildSec(p) {
-  const st = buildStats(p), now = buildNow(p);
-  const allDays = new Set(p.work.flatMap(e => e.dates)).size;
-  const labour = BUILD.reduce((s, b) => s + st[b.k].cost, 0), extra = BUILD.reduce((s, b) => s + st[b.k].day, 0);
-  return `<div class="btns bigbtns"><button class="btn" data-a="addWork">＋ Μέρα εργασίας</button></div>
-  <div class="mute small" style="margin:0 2px 10px">${allDays ? `${dayN(allDays)} στο έργο · εργατικά ${money(labour)}${extra ? ` · έξοδα ημερών ${money(extra)}` : ''}` : 'Γράψε πότε πήγες, τι δουλέψατε, με ποιους, τι μεροκάματο πήραν και τι ξόδεψες τη μέρα εκείνη.'}</div>
-  ${BUILD.map(b => {
-    const o = st[b.k], state = p.build[b.k]?.state || '⬜';
-    const tasks = Object.entries(o.tasks).map(([t, d]) => `${esc(t)} ${dayN(d.size)}`);
-    const list = [...o.entries].sort((x, y) => (y.dates[y.dates.length - 1] || '').localeCompare(x.dates[x.dates.length - 1] || ''));
-    const costs = [o.cost && `εργατικά ${money(o.cost)}`, o.mat && `υλικά (${esc(b.cats.join(', '))}) ${money(o.mat)}`, o.day && `έξοδα ημερών ${money(o.day)}`].filter(Boolean);
-    return `<div class="card" style="${b === now ? 'border-color:var(--green);box-shadow:inset 3px 0 0 var(--green)' : ''}">
-      <div class="row"><button class="st bst" data-a="cycleBuild" data-k="${b.k}" title="${STATE_NAMES[state]}">${state}</button>
-        <div class="grow"><div class="t">${b.icon} ${esc(b.name)}</div><div class="mute small">${esc(b.tasks.join(' · '))}</div></div>
-        <button class="act" data-a="addWork" data-k="${b.k}">＋</button></div>
-      ${o.dates.size ? `<div style="margin-top:8px"><b>${dayN(o.dates.size)}</b>${tasks.length ? ` <span class="mute small">(${tasks.join(' · ')})</span>` : ''}</div>
-        ${o.people.size ? `<div class="mute small">με: ${esc([...o.people].join(', '))}</div>` : ''}` : ''}
-      ${costs.length ? `<div class="small" style="margin-top:4px">${costs.join(' · ')}${costs.length > 1 ? ` · <b>σύνολο ${money(o.cost + o.mat + o.day)}</b>` : ''}</div>` : ''}
-      ${list.map(e => { const ex = workExpenses(p, e).reduce((s, i) => s + num(i.amount), 0), n = e.dates.length * (e.half ? 0.5 : 1);
-        const who = e.who.map(id => { const w = workerOf(p, id); if (!w) return ''; const rate = num((e.wages || {})[id] || w.wage);
-          return `${esc(w.name)}${rate ? ` ${money(rate * n)}` : ''}${(e.paid || []).includes(id) ? ' ✓' : ''}`; }).filter(Boolean);
-        return `<div class="item" data-a="editWork" data-id="${e.id}" style="padding:8px 10px;margin:8px 0 0">
-        <div>${e.dates.map(d => fmtDate(d).slice(0, 5)).join(', ')}${e.half ? ' · μισή' : ''}${e.task ? ' · <b>' + esc(e.task) + '</b>' : ''}</div>
-        <div class="mute small">${who.join(', ') || 'μόνος'}${ex ? ` · έξοδα ${money(ex)}` : ''}${e.note ? ' · ' + esc(e.note) : ''}</div></div>`; }).join('')}</div>`;
-  }).join('')}
-  ${p.kind !== 'pot' ? workersCard(p, true) : ''}
-  <div class="mute small" style="margin:0 2px">Πάτα το ⬜ για την κατάσταση: ⬜ → 🟡 σε εξέλιξη → 🟢 τελείωσε → ⏭ δεν χρειάζεται.</div>`;
-}
 // Μέρα εργασίας: φάση, εργασία, ημερομηνίες, με ποιους (μεροκάματο και αν πληρώθηκαν) και τα έξοδα της μέρας.
 // Τα έξοδα γράφονται στα Οικονομικά με wk = id της μέρας· οι πληρωμές με wid + wk.
 function workForm(p, e, stageK) {
@@ -967,16 +1152,13 @@ function workForm(p, e, stageK) {
   const people = [...p.finance.workers.map(w => ({ v: w.id, name: w.name, wage: e.wages[w.id] || w.wage || '' })),
     ...db.partners.filter(x => !p.finance.workers.some(w => w.pid === x.id || w.name === x.name)).map(x => ({ v: 'p:' + x.id, name: x.name, wage: '' }))]
     .sort((a, b) => a.name.localeCompare(b.name, 'el'));
-  const T = expTiles(p), lab = y => y.icon + ' ' + y.label;
-  const tileOf = i => T.find(y => y.cat === (i.cat || '') && (y.small || '') === (i.cat === 'Μικροέξοδα' ? i.small || 'Άλλο' : '')) || T[0];
   const dateRow = d => `<div class="row" style="margin-bottom:6px"><input type="date" class="wdate" value="${esc(d)}" style="flex:1"><button type="button" class="act wdel" aria-label="Αφαίρεση">✕</button></div>`;
   const personRow = x => { const on = e.who.includes(x.v);
     return `<div class="person"><label class="pk"><input type="checkbox" value="${esc(x.v)}" ${on ? 'checked' : ''}><span>${esc(x.name)}</span></label>
       <div class="pwage" ${on ? '' : 'hidden'}><input class="wwage" inputmode="decimal" placeholder="μεροκάματο €" value="${esc(x.wage)}"><span>€ / μέρα</span>
         <label class="cb"><input type="checkbox" class="wpaid" ${e.paid.includes(x.v) ? 'checked' : ''}><span>πληρώθηκε</span></label></div></div>`; };
-  const expRow = (i = {}) => `<div class="row wexp" style="margin-bottom:6px;gap:6px"><select class="wecat" style="flex:1 1 9em;min-width:0">${T.map(y => `<option ${i.cat !== undefined && lab(tileOf(i)) === lab(y) ? 'selected' : ''}>${esc(lab(y))}</option>`).join('')}</select>
+  const expRow = (i = {}) => `<div class="row wexp" style="margin-bottom:6px;gap:6px"><input class="wedesc" list="expDescs" placeholder="τι: καφέδες, βενζίνη, χώμα…" value="${esc(i.desc || i.small || i.cat || '')}" style="flex:1 1 9em;min-width:0">
     <input class="weamt" inputmode="decimal" placeholder="€" value="${esc(i.amount || '')}" style="flex:0 1 5em;min-width:4em"><button type="button" class="act wedel" aria-label="Αφαίρεση">✕</button></div>`;
-  const firstSmall = { cat: 'Μικροέξοδα', small: 'Κολατσιό / καφές' };
   form({ title: isNew ? 'Μέρα εργασίας' : `${sb.icon} ${sb.name}`,
     fields: [{ k: 'stage', label: 'Φάση', type: 'select', options: BUILD.map(b => `${b.icon} ${b.name}`) },
       { k: 'task', label: 'Εργασία (αν θέλεις)', type: 'select', options: ['', ...sb.tasks] }],
@@ -985,6 +1167,7 @@ function workForm(p, e, stageK) {
         <button type="button" class="btn alt sm" id="wdAdd">＋ άλλη μέρα</button></div>
       <div class="f"><span>Με ποιους · μεροκάματο</span><div id="wwho">${people.map(personRow).join('') || '<div class="mute small">Κανένας συνεργάτης ακόμη.</div>'}</div>
         <button type="button" class="btn alt sm" id="wpNew">＋ Άλλος</button></div>
+      <datalist id="expDescs">${['Καφέδες / κολατσιό', 'Βενζίνη', 'Μεταφορικά', ...new Set(p.finance.items.map(i => i.desc).filter(Boolean))].map(d => `<option value="${esc(d)}">`).join('')}</datalist>
       <div class="f"><span>Έξοδα της μέρας (καφέδες, βενζίνη, υλικά…)</span><div id="wexps">${workExpenses(p, e).map(expRow).join('')}</div>
         <button type="button" class="btn alt sm" id="weAdd">＋ έξοδο</button></div>
       <details class="more"><summary>Περισσότερα</summary>
@@ -1016,8 +1199,8 @@ function workForm(p, e, stageK) {
         if (rate) p.finance.items.push({ id: uid(), type: 'Έξοδο', cat: 'Εργατικά', desc: w.name, wid: id, wk: e.id, amount: String(Math.round(rate * n * 100) / 100), date: day }); }
       for (const row of document.querySelectorAll('#wexps .wexp')) {
         const amt = row.querySelector('.weamt').value.trim(); if (!num(amt)) continue;
-        const t = T.find(y => lab(y) === row.querySelector('.wecat').value) || T[0];
-        p.finance.items.push({ id: uid(), type: 'Έξοδο', cat: t.cat, ...(t.small ? { small: t.small } : {}), desc: t.small || nb.name + (e.task ? ' · ' + e.task : ''), amount: amt, date: day, wk: e.id });
+        const desc = row.querySelector('.wedesc').value.trim();
+        p.finance.items.push({ id: uid(), type: 'Έξοδο', phase: nb.k, desc: desc || nb.name + (e.task ? ' · ' + e.task : ''), amount: amt, date: day, wk: e.id });
       }
       const bs = (p.build[nb.k] ||= {}); if (!bs.state || bs.state === '⬜') bs.state = '🟡';
       toast(`✓ ${nb.name}: ${dayN(dates.length)}`);
@@ -1040,7 +1223,7 @@ function workForm(p, e, stageK) {
     whoBox.insertAdjacentHTML('beforeend', personRow({ v: 'p:' + pt.id, name: n, wage: '' }).replace('type="checkbox" value', 'type="checkbox" checked value').replace('class="pwage" hidden', 'class="pwage"'));
   });
   const exBox = $('#wexps');
-  $('#weAdd').addEventListener('click', () => { exBox.insertAdjacentHTML('beforeend', expRow(firstSmall)); exBox.lastElementChild.querySelector('.weamt').focus(); });
+  $('#weAdd').addEventListener('click', () => { exBox.insertAdjacentHTML('beforeend', expRow()); exBox.lastElementChild.querySelector('.wedesc').focus(); });
   exBox.addEventListener('click', ev => { const b = ev.target.closest('.wedel'); if (b) b.closest('.wexp').remove(); });
   $('#frm [name=stage]').addEventListener('change', ev => {
     const nb = BUILD.find(b => `${b.icon} ${b.name}` === ev.target.value) || BUILD[0];
@@ -1053,28 +1236,6 @@ function askArchiveBuild(p) {
     if (!confirm(`Όλες οι φάσεις του «${p.name}» ολοκληρώθηκαν. Να πάει το έργο στο αρχείο;`)) return;
     p.archived = true; p.finished = today(); save(); stack = [stack[0]]; render(true); toast('Το έργο πήγε στο αρχείο');
   }, 50);
-}
-
-function stagesSec(p) {
-  const si = currentStage(p);
-  return `<div class="mute small" style="margin:0 2px 8px">Πάτα το εικονίδιο για να αλλάξεις κατάσταση: ⬜ → 🟡 → 🟢 → ⏭. Πάτα τη γραμμή για τρόπο, αρχεία και σημειώσεις.</div>
-  ${p.stages.map((s, i) => `<div class="stage ${i === si ? 'cur' : ''}" data-a="editStage" data-i="${i}">
-    <button class="st" data-a="cycleStage" data-i="${i}">${s.state}</button>
-    <div class="grow"><div class="t">${i}. ${esc(STAGES[i][0])}</div>
-    <div class="mute small">${esc(s.mode)}${s.files ? ' · 📎 ' + esc(s.files) : ''}${s.note ? ' · ' + esc(s.note) : ''}</div></div></div>`).join('')}`;
-}
-
-function plantsSec(p) {
-  const list = [...p.plants].sort((a, b) => (a.code || '~').localeCompare(b.code || '~', 'el', { numeric: true }) || (a.latin || '').localeCompare(b.latin || ''));
-  const qty = p.plants.reduce((s, x) => s + num(x.qty), 0);
-  return `<div class="stats"><div class="stat"><div class="n">${qty}</div><div class="l">Φυτά (${p.plants.length} είδη)</div></div></div>
-    <div class="btns"><button class="btn sm" data-a="addPlant">＋ Φυτό</button><button class="btn alt sm" data-a="fromLib">🌱 Από φυτολόγιο</button>
-    <button class="btn alt sm" data-a="importCsv" data-to="proj">⬆ Excel / CSV</button><button class="btn alt sm" data-a="exportCsv" data-to="proj">⬇ CSV</button></div>
-    ${list.map(x => `<div class="item plant" data-a="editPlant" data-id="${x.id}">
-      <div class="code">${esc(x.code || '·')}</div>
-      <div><div class="lat">${esc(x.latin || '')}</div><div class="mute small">${esc([x.greek, x.size, x.height && 'Υ ' + x.height, x.width && 'Π ' + x.width].filter(Boolean).join(' · '))}</div></div>
-      <div class="q">${esc(x.qty || '')}</div></div>`).join('')
-    || '<div class="empty">Δεν υπάρχουν φυτά. Πρόσθεσε από το φυτολόγιο ή φέρε CSV από το NAS.</div>'}`;
 }
 
 function costCats(p) { return [...new Set([...OFFER_CATS, ...p.subs.filter(x => !OFFER_CATS.some(c => plain(c) === plain(x.title))).map(x => x.title), ...EXP_EXTRA])]; }
@@ -1135,70 +1296,7 @@ function studyFinanceSec(p) {
   ${smallCard(p)}
   ${paymentsHtml(p, true)}`;
 }
-function financeSec(p) {
-  const f = finance(p), fin = p.finance;
-  const list = fin.items.filter(i => !i.planned).sort(byDateDesc);
-  const plan = fin.items.filter(i => i.planned).sort(byDateAsc);
-  if (p.kind === 'pot') return potFinanceSec(p);
-  if (p.kind === 'study') return studyFinanceSec(p);
-  const pc = plantsTotal(p), rows = offerRows(p);
-  const row = i => `<div class="item" data-a="editFin" data-id="${i.id}"><div class="row wrap"><div class="grow">
-    <div class="t">${esc([i.cat, i.desc].filter(Boolean).join(' · ') || i.type)}</div><div class="mute small">${i.planned ? 'έως ' : ''}${fmtDate(i.date)} · ${esc(i.type)}${i.method ? ' · ' + esc(i.method) : ''}</div></div>
-    ${i.planned ? `<button class="act" data-a="paidFin" data-id="${i.id}">✓ Πληρώθηκε</button>` : ''}
-    <div class="t" style="color:${i.planned ? 'var(--mute)' : i.type === 'Είσπραξη' ? 'var(--ok)' : 'var(--warn)'}">${i.type === 'Είσπραξη' ? '+' : '−'}${money(i.amount)}</div></div></div>`;
-  // Κάθε κατηγορία: τι έδωσες στην προσφορά και τι ξοδεύεις, σε όσες αγορές γίνουν, ώσπου να πατήσεις «τελικό».
-  const catRow = r => {
-    const a = r.line ? num(r.line.amount) : 0, open = ui.openCat === r.key, extra = EXP_EXTRA.includes(r.cat) || r.noLine;
-    const info = [r.partner && `συνεργάτης ${money(r.partner)}`, r.cat === 'Φυτά' && pc && `λίστα φυτών ${money(pc)}`,
-      r.days && r.days.n && `μεροκάματα ${r.days.n} ${r.days.n === 1 ? 'μέρα' : 'μέρες'} · ${money(r.days.due)}`].filter(Boolean);
-    const spent = r.exp, gap = a - spent - r.partner;
-    const head = `<div class="row wrap" ${r.noLine ? '' : `data-a="editLine" data-k="${esc(r.key)}"`}><div class="grow">${esc(r.label)}</div>
-      <div class="fa">${a ? money(a) : r.noLine ? '' : '<span class="mute">＋</span>'}</div></div>`;
-    const buysBtn = r.buys.length ? `<button class="act" data-a="toggleCat" data-k="${esc(r.key)}">🛒 ${r.buys.length} ${r.buys.length === 1 ? (extra ? 'έξοδο' : 'αγορά') : (extra ? 'έξοδα' : 'αγορές')} · ${money(r.buys.reduce((s, i) => s + num(i.amount), 0))} ${open ? '▴' : '▾'}</button>` : '';
-    return `<div class="frow">${head}
-      ${r.line && r.line.desc ? `<div class="mute small" style="white-space:pre-wrap">${esc(r.line.desc)}</div>` : ''}
-      ${info.length ? `<div class="mute small">${info.join(' · ')}</div>` : ''}
-      ${spent || r.partner ? `<div class="small" style="margin-top:4px"><b>${r.done ? 'Τελικό' : 'Μέχρι τώρα'}: ${money(spent + r.partner)}</b>${r.done ? ' <span class="badge">✓ τελικό</span>' : ''}
-        ${a ? (gap < -0.005 ? ` <span class="badge warn wrap">πάνω από την προσφορά ${money(-gap)}</span>` : ` <span class="mute">· μένουν ${money(gap)}</span>`) : ''}</div>` : ''}
-      ${buysBtn ? `<div class="btns" style="margin:6px 0 0">${buysBtn}</div>` : ''}
-      ${open ? `<div style="margin-top:6px">${r.buys.map(i => `<div class="item" data-a="editFin" data-id="${i.id}" style="padding:8px 10px"><div class="row wrap"><div class="grow">
-          <div>${esc(i.desc || r.cat || 'Έξοδο')}</div><div class="mute small">${fmtDate(i.date)}${i.method ? ' · ' + esc(i.method) : ''}</div></div><div class="t">${money(i.amount)}</div></div></div>`).join('')}
-        ${r.noLine ? '' : `<button class="btn alt sm" data-a="doneCat" data-k="${esc(r.key)}">${r.done ? '↺ Δεν τελείωσαν οι αγορές' : '✓ Τελικό: τέλος αγορών'}</button>`}</div>` : ''}</div>`;
-  };
-  const offerExp = rows.reduce((s, r) => s + r.exp + r.partner, 0);
-  const sumOf = fn => rows.filter(fn).reduce((s, r) => s + r.exp, 0);
-  const mat = sumOf(r => !r.labour && !EXP_EXTRA.includes(r.cat) && !r.noLine), lab = sumOf(r => r.labour), sml = sumOf(r => r.cat === 'Μικροέξοδα');
-  const allDone = rows.filter(r => r.exp && !r.noLine).every(r => r.done);
-  const subsOffers = p.subs.filter(x => x.state !== 'Ακυρώθηκε' || x.offers.length);
-  return `${finTopBtns(p)}<div class="stats">
-    <div class="stat"><div class="n">${f.offer ? money(f.offer) : '—'}</div><div class="l">Προσφορά</div></div>
-    <div class="stat"><div class="n pos">${money(f.inc)}</div><div class="l">Εισπράχθηκαν</div></div>
-    <div class="stat"><div class="n ${f.due > 0 ? 'neg' : ''}">${f.agreed ? money(f.due) : '—'}</div><div class="l">Υπόλοιπο πελάτη</div></div>
-    <div class="stat"><div class="n">${money(f.exp)}</div><div class="l">Πληρωμένα έξοδα</div></div>
-    <div class="stat"><div class="n">${money(mat)}</div><div class="l">Αγορές υλικών</div></div>
-    <div class="stat"><div class="n">${money(lab)}</div><div class="l">Εργατικά</div></div></div>
-  <div class="card"><h3><span class="sp">📄 Προσφορά ανά κατηγορία</span><button class="act" data-a="editOffer">✎</button></h3>
-    <div class="mute small">${esc(fin.offerState || 'Δεν στάλθηκε')}${fin.offerDate ? ' · ' + fmtDate(fin.offerDate) : ''}${num(fin.agreed) ? ' · συμφωνήθηκαν ' + money(fin.agreed) : ''}</div>
-    ${rows.map(catRow).join('')}
-    <div class="btns" style="margin:8px 0"><button class="btn alt sm" data-a="editLine" data-k="+">＋ Άλλη κατηγορία</button></div>
-    <div class="frow tot"><div class="row wrap"><div class="grow">${num(fin.offer) ? 'Προσφορά στον πελάτη' : 'Σύνολο προσφοράς'}</div><div class="fa">${money(f.offer)}</div></div>
-      ${num(fin.offer) && linesTotal(p) && Math.abs(num(fin.offer) - linesTotal(p)) > 0.005 ? `<div class="mute small">άθροισμα κατηγοριών ${money(linesTotal(p))} · διαφορά ${money(num(fin.offer) - linesTotal(p))}</div>` : ''}
-      <div class="row wrap" style="margin-top:6px"><div class="grow">Κόστος ${offerExp && allDone ? 'τελικό' : 'μέχρι τώρα'}</div><div class="fa">${money(offerExp)}</div></div>
-      <div class="mute small">υλικά ${money(mat)} · εργατικά ${money(lab)}${sml ? ` · μικροέξοδα ${money(sml)}` : ''}${offerExp - mat - lab - sml > 0.005 ? ` · συνεργάτες & λοιπά ${money(offerExp - mat - lab - sml)}` : ''}</div>
-      ${f.offer ? `<div class="row wrap" style="margin-top:6px"><div class="grow">Διαφορά</div><div class="fa" style="color:${f.offer - offerExp < 0 ? 'var(--warn)' : 'var(--ok)'}">${money(f.offer - offerExp)}</div></div>` : ''}</div>
-    ${fin.notes ? `<div class="mute" style="margin-top:8px;white-space:pre-wrap">${esc(fin.notes)}</div>` : ''}</div>
-  ${subsOffers.length ? `<div class="card"><h3>🤝 Προσφορές συνεργατών</h3>${subsOffers.map(x => `<div class="group" style="margin-top:6px">${esc(x.title)}</div>
-    ${x.offers.map(o => `<div class="item" data-a="editOfferRow" data-sid="${x.id}" data-id="${o.id}" style="${o.chosen ? 'border-color:var(--green);box-shadow:inset 3px 0 0 var(--green)' : ''}">
-      <div class="row wrap"><div class="grow"><div class="t">${esc(o.partner || 'Συνεργάτης')}</div>
-        <div class="mute small">${fmtDate(o.date)}${o.what ? ' · ' + esc(o.what) : ''}</div></div>
-        <div class="t">${o.amount ? money(o.amount) : '<span class="badge warn">αναμένεται</span>'}</div></div>
-      ${(o.images || []).length ? `<div class="grid" style="margin-top:6px">${o.images.map(id => `<button class="ph" data-a="offerImg" data-id="${id}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
-      <div class="btns" style="margin:8px 0 0"><button class="act" data-a="chooseOffer" data-sid="${x.id}" data-id="${o.id}">${o.chosen ? '✓ Επιλεγμένη' : 'Επιλογή'}</button></div></div>`).join('')}
-    <div class="btns" style="margin:4px 0 8px"><button class="btn alt sm" data-a="addOfferRow" data-sid="${x.id}">＋ Προσφορά</button></div>`).join('')}</div>` : ''}
-  ${p.kind === 'pot' ? workersCard(p) : labourLink(p)}
-  ${smallCard(p)}
-  ${paymentsHtml(p)}`;
-}
+function financeSec(p) { return p.kind === 'pot' ? potFinanceSec(p) : studyFinanceSec(p); }
 function potFinanceSec(p) {
   const f = finance(p), fin = p.finance, pr = potPrice(p), c = potCosts();
   const list = fin.items.filter(i => !i.planned).sort(byDateDesc), plan = fin.items.filter(i => i.planned).sort(byDateAsc);
@@ -1220,7 +1318,7 @@ function potFinanceSec(p) {
       ${num(fin.offer) ? `<div class="mute small">Η προσφορά που έδωσες: <b>${money(fin.offer)}</b></div>` : ''}</div>
     ${fin.notes ? `<div class="mute" style="margin-top:8px;white-space:pre-wrap">${esc(fin.notes)}</div>` : ''}
     ${p.pots.length ? `<div class="btns"><button class="btn sm" data-a="potShare">💬 Στείλε προσφορά</button><button class="btn alt sm" data-a="pdf">📄 PDF προσφοράς</button></div>` : ''}</div>
-  ${p.kind === 'pot' ? workersCard(p) : labourLink(p)}
+  ${workersCard(p)}
   ${smallCard(p)}
   ${paymentsHtml(p)}`;
 }
@@ -1249,13 +1347,6 @@ function workerCalc(p, w) {
   return { n, due, paid, owed: due - paid, L };
 }
 function workerPartner(w) { return db.partners.find(x => x.id === w.pid) || db.partners.find(x => x.name === w.name) || {}; }
-function labourLink(p) {
-  const ws = p.finance.workers; if (!ws.length) return '';
-  const t = ws.reduce((a, w) => { const c = workerCalc(p, w); a.n += c.n; a.due += c.due; a.owed += c.owed; return a; }, { n: 0, due: 0, owed: 0 });
-  return `<div class="card" data-a="sec" data-k="build"><h3><span class="sp">👷 Εργατικά</span><span class="act">→ Κατασκευή</span></h3>
-    <div><b>${dayN(t.n)} · ${money(t.due)}</b>${t.owed > 0.005 ? ` <span class="badge warn wrap">οφείλονται ${money(t.owed)}</span>` : t.n ? ' <span class="badge">✓ εξοφλήθηκαν</span>' : ''}</div>
-    <div class="mute small">${esc(ws.map(w => w.name).join(', '))}</div></div>`;
-}
 function workersCard(p, inBuild) {
   const ws = p.finance.workers;
   const tot = ws.reduce((t, w) => { const c = workerCalc(p, w); t.n += c.n; t.due += c.due; t.owed += c.owed; return t; }, { n: 0, due: 0, owed: 0 });
@@ -1415,28 +1506,6 @@ function photosSec(p) {
   || '<div class="empty">Καμία φωτογραφία.</div>'}`;
 }
 
-function todosSec(p) {
-  const open = p.todos.filter(t => !t.done), done = p.todos.filter(t => t.done);
-  const row = t => `<div class="chk ${t.done ? 'done' : ''}"><input type="checkbox" data-a="toggleTodo" data-id="${t.id}" ${t.done ? 'checked' : ''}>
-    <div class="grow" data-a="editTodo" data-id="${t.id}">${esc(t.text)}${t.due ? `<div class="mute small">έως ${fmtDate(t.due)}</div>` : ''}</div></div>`;
-  return `<div class="card"><h3>☐ Εκκρεμότητες</h3>
-    <div class="addline"><input id="newTodo" placeholder="Νέα εκκρεμότητα…" enterkeyhint="done"><button class="btn sm" data-a="addTodo">＋</button></div>
-    ${open.map(row).join('') || '<div class="mute">Καμία ανοιχτή.</div>'}
-    ${done.length ? `<div class="group">Ολοκληρωμένες</div>${done.map(row).join('')}` : ''}</div>
-  <div class="card"><h3>✔ Αποφάσεις</h3>
-    <div class="addline"><input id="newDecision" placeholder="Τι αποφασίστηκε…" enterkeyhint="done"><button class="btn sm" data-a="addDecision">＋</button></div>
-    ${[...p.decisions].sort(byDateDesc).map(d => `<div class="chk" data-a="editDecision" data-id="${d.id}"><div class="grow">${esc(d.text)}<div class="mute small">${fmtDate(d.date)}</div></div></div>`).join('')
-    || '<div class="mute">Καμία καταγεγραμμένη απόφαση.</div>'}</div>`;
-}
-
-function askArchive(p) {
-  if (p.archived || currentStage(p) !== null) return;
-  setTimeout(() => {
-    if (!confirm(`Όλα τα στάδια του «${p.name}» ολοκληρώθηκαν. Να πάει το έργο στο αρχείο;`)) return;
-    p.archived = true; p.finished = today(); save(); stack = [stack[0]]; render(true); toast('Το έργο πήγε στο αρχείο');
-  }, 50);
-}
-
 /* ---------- sub-projects (υποέργα) ---------- */
 const SUB_KINDS = ['Εξωτερική κουζίνα', 'Πέργκολα', 'Έπιπλα', 'Φυτοδοχεία', 'Πλακόστρωση', 'Φωτισμός', 'Περίφραξη', 'Ξύλινο deck', 'Σιντριβάνι / νερό'];
 const SUB_STATES = ['Ζητήθηκε', 'Σε προσφορές', 'Εγκρίθηκε', 'Σε κατασκευή', 'Παραδόθηκε', 'Ακυρώθηκε'];
@@ -1448,18 +1517,6 @@ function subCost(x) {
 function subBadge(state) {
   const cls = state === 'Παραδόθηκε' ? '' : state === 'Ακυρώθηκε' ? 'grey' : state === 'Ζητήθηκε' || state === 'Σε προσφορές' ? 'warn' : '';
   return `<span class="badge ${cls}">${esc(state)}</span>`;
-}
-function subsSec(p) {
-  p.subs.forEach(fixSub);
-  return `<div class="btns"><button class="btn sm" data-a="newSub">＋ Υποέργο</button></div>
-  ${p.subs.map(x => {
-    const waiting = x.offers.filter(o => !o.amount).length, qs = p.quants.filter(q => q.sid === x.id);
-    return `<div class="item" data-a="openSub" data-id="${x.id}">
-      <div class="t">${esc(x.title)}</div>
-      <div style="margin:4px 0">${subBadge(x.state)}</div>
-      ${qs.map(q => `<div>📏 ${esc(q.name)}: <b>${esc(quantSummary(q))}</b></div>`).join('')}
-      <div class="mute small">${x.reqs.length} ζητούμενα · ${x.offers.length} προσφορές${waiting ? ` (${waiting} αναμένονται)` : ''}</div></div>`;
-  }).join('') || '<div class="empty">Κανένα υποέργο. Π.χ. εξωτερική κουζίνα, πέργκολα, φυτοδοχεία.</div>'}`;
 }
 function subView(v) {
   const p = proj(v.id), x = p && p.subs.find(s => s.id === v.sid);
@@ -2095,6 +2152,13 @@ function pdfSheet(p) {
       onSave: d => { printProject(p, { info: true, finance: d.finance }); } });
     return;
   }
+  if (p.kind === 'garden') {
+    form({ title: '📄 Αναφορά έργου', saveLabel: 'Δημιουργία PDF',
+      fields: [{ k: 'kind', label: 'Για ποιον', type: 'select', options: ['Για μένα: όλα, με τα χρήματα', 'Για τον πελάτη: χωρίς χρήματα'] },
+        { k: 'photos', label: 'Με φωτογραφίες', type: 'check', def: false }],
+      onSave: d => { printGarden(p, { client: d.kind.startsWith('Για τον πελάτη'), photos: d.photos }); } });
+    return;
+  }
   form({ title: '📄 Εξαγωγή PDF', saveLabel: 'Δημιουργία PDF',
     fields: [{ k: 'kind', label: 'Τύπος', type: 'select', options: ['Πλήρης αναφορά (εσωτερική)', 'Για τον πελάτη'] },
       { k: 'info', label: 'Στοιχεία έργου & πελάτη', type: 'check', def: true }, { k: 'plan', label: 'Γενικό σχέδιο', type: 'check', def: true },
@@ -2154,6 +2218,66 @@ async function printPotOffer(p) {
   const el = $('#print'); el.innerHTML = h;
   await Promise.all([...el.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
   if (NATIVE) NATIVE.printPdf(`Prosfora_${p.code || slug(p.name)}`); else window.print();
+}
+// Αναφορά κήπου: σύνοψη, χρήματα ανά φάση, ημερολόγιο, φυτά. «Για τον πελάτη»: χωρίς χρήματα και μεροκάματα.
+async function printGarden(p, o) {
+  const client = !!o.client, T = rows => rows.filter(r => r[1]).map(([k, v]) => `<tr><th style="width:32%">${k}</th><td class="pre">${esc(v)}</td></tr>`).join('');
+  const plan = p.photos.find(x => x.cat === 'Σχέδιο'), m = gardenMoney(p), st = costSummary(p);
+  const span = [...p.work.flatMap(e => e.dates), ...p.finance.items.filter(i => !i.planned).map(i => i.date), ...p.diary.map(d => d.date)].filter(Boolean).sort();
+  let h = `<div class="head"><div><h1>${esc(p.name)}</h1><div>${client ? 'Πορεία έργου' : 'Αναφορά έργου'}${span.length ? ` · ${fmtDate(span[0])} – ${fmtDate(span[span.length - 1])}` : ''}</div></div>${brandHead(p)}</div>
+    <table>${T([['Πελάτης', p.client.name], ['Τηλέφωνο', !client && p.client.phone], ['Διεύθυνση', addrText(p.client.address) || p.location], ['Έκταση', p.area && p.area + ' m²'], ['Κωδικός', p.code]])}</table>`;
+  if (plan) h += `<h2>Σχέδιο</h2><img class="planimg" data-photo="${plan.id}">${plan.caption ? `<div>${esc(plan.caption)}</div>` : ''}`;
+  h += `<h2>Φάσεις</h2><table><tr><th>Φάση</th><th>Κατάσταση</th><th class="num">Μέρες</th>${client ? '' : '<th class="num">Υλικά / έξοδα</th><th class="num">Εργατικά</th><th class="num">Σύνολο</th>'}</tr>
+    ${st.rows.filter(r => r.b !== GEN || r.lab + r.mat).map(r => { const s = p.build[r.b.k]?.state || '⬜';
+      return `<tr><td>${esc(r.b.name)}</td><td>${r.b === GEN ? '' : `${s} ${STATE_NAMES[s]}`}</td><td class="num">${r.days.size || ''}</td>${client ? '' : `<td class="num">${r.mat ? money(r.mat) : ''}</td><td class="num">${r.lab ? money(r.lab) : ''}</td><td class="num">${r.lab + r.mat ? money(r.lab + r.mat) : ''}</td>`}</tr>`; }).join('')}
+    ${client ? '' : `<tr><th colspan="5">Σύνολο εξόδων</th><th class="num">${money(m.spent)}</th></tr>`}</table>`;
+  if (!client) {
+    h += `<h2>Οικονομικά</h2><table>${T([[m.dealIsOffer ? 'Προσφορά' : 'Συμφωνία', m.deal && money(m.deal)], ['Εισπράχθηκαν', money(m.inc)], ['Μένει να εισπραχθεί', m.deal && money(m.toGet)],
+      ['Έξοδα', money(m.spent)], ['Κέρδος (συμφωνία − έξοδα)', m.deal && money(m.result)], ['Οφείλονται σε εργάτες', m.owed > 0.005 && money(m.owed)], ['Σημειώσεις', p.finance.notes]])}</table>`;
+    const inc = p.finance.items.filter(i => i.type === 'Είσπραξη').sort(byDateAsc);
+    if (inc.length) h += `<table><tr><th>Ημερομηνία</th><th>Είσπραξη</th><th class="num">Ποσό</th></tr>${inc.map(i => `<tr><td>${fmtDate(i.date)}${i.planned ? ' (αναμένεται)' : ''}</td><td>${esc([i.cat, i.desc].filter(Boolean).join(' · '))}</td><td class="num">${money(i.amount)}</td></tr>`).join('')}</table>`;
+    if (p.finance.workers.length) h += `<table><tr><th>Εργαζόμενος</th><th>Μέρες</th><th class="num">Ποσό</th><th class="num">Πληρώθηκαν</th></tr>${p.finance.workers.map(w => { const c = workerCalc(p, w);
+      return `<tr><td>${esc(w.name)}</td><td>${fmtN(c.n, Number.isInteger(c.n) ? 0 : 1)}: ${c.L.map(d => fmtDate(d.date).slice(0, 5)).join(', ')}</td><td class="num">${money(c.due)}</td><td class="num">${money(c.paid)}</td></tr>`; }).join('')}</table>`;
+  }
+  // Ημερολόγιο: από την αρχή προς το τέλος.
+  const E = logEntries(p).filter(x => client ? x.kind === 'work' || (x.kind === 'note' && x.d.type === 'Επίσκεψη στο έργο') : x.kind !== 'photos').sort(byDateAsc);
+  const line = x => {
+    if (x.kind === 'work') { const e = x.e, b = phaseBy(e.stage), n = e.dates.length * (e.half ? 0.5 : 1);
+      const who = e.who.map(id => { const w = workerOf(p, id); if (!w) return ''; const r = num((e.wages || {})[id] || w.wage); return client ? w.name : `${w.name}${r ? ' ' + money(r * n) : ''}${(e.paid || []).includes(id) ? ' ✓' : ''}`; }).filter(Boolean);
+      const ex = client ? [] : workExpenses(p, e);
+      return [`${b.name}${e.task ? ' · ' + e.task : ''}${e.dates.length > 1 ? ` (${e.dates.map(d => fmtDate(d).slice(0, 5)).join(', ')})` : ''}${e.half ? ' · μισή μέρα' : ''}`,
+        [who.length ? 'με: ' + who.join(', ') : '', ...ex.map(i => `${i.desc || i.cat || 'έξοδο'} ${money(i.amount)}`), e.note].filter(Boolean).join('\n'),
+        client ? '' : '−' + money(ex.reduce((s, i) => s + num(i.amount), 0) + e.who.reduce((s, id) => { const w = workerOf(p, id); return s + (w ? num((e.wages || {})[id] || w.wage) * n : 0); }, 0))]; }
+    if (x.kind === 'exp') return [`Έξοδο · ${phaseBy(x.phase).name}`, x.i.desc || x.i.cat || '', '−' + money(x.i.amount)];
+    if (x.kind === 'pay') return ['Πληρωμή εργάτη', x.i.desc || '', money(x.i.amount)];
+    if (x.kind === 'inc') return [`Είσπραξη · ${x.i.cat || ''}`, x.i.desc || '', '+' + money(x.i.amount)];
+    if (x.kind === 'note') return [x.d.type, [x.d.title, x.d.text].filter(Boolean).join('\n'), ''];
+    if (x.kind === 'comm') return [`${x.m.channel} · ${x.m.dir}`, [x.m.subject, x.m.text].filter(Boolean).join('\n'), ''];
+    if (x.kind === 'wday') return [`Μεροκάματο · ${x.w.name}`, x.d.note || '', x.d.wage ? money(x.d.wage) : ''];
+    return ['', '', ''];
+  };
+  if (E.length) h += `<h2>Ημερολόγιο</h2><table><tr><th style="width:16%">Ημερομηνία</th><th>Τι</th>${client ? '' : '<th class="num">€</th>'}</tr>${E.map(x => { const [a, b, c] = line(x);
+    return `<tr><td>${fmtDate(x.date)}</td><td class="pre"><b>${esc(a)}</b>${b ? '\n' + esc(b) : ''}</td>${client ? '' : `<td class="num" style="white-space:nowrap">${esc(c)}</td>`}</tr>`; }).join('')}</table>`;
+  if (p.plants.length) h += `<h2>Φυτά</h2><table><tr><th>Κωδ.</th><th>Λατινικό</th><th>Κοινό όνομα</th><th>Μέγεθος</th><th class="num">Τεμ.</th></tr>
+    ${p.plants.map(x => `<tr><td>${esc(x.code)}</td><td><i>${esc(x.latin)}</i></td><td>${esc(x.greek)}</td><td>${esc(x.size)}</td><td class="num">${esc(x.qty)}</td></tr>`).join('')}
+    <tr><th colspan="4">Σύνολο</th><th class="num">${p.plants.reduce((s, x) => s + num(x.qty), 0)}</th></tr></table>`;
+  if (!client) {
+    const wants = T([['Επιθυμίες', p.brief.wishes], ['Σημειώσεις πελάτη', p.client.notes], ['Χρήσεις', p.brief.uses], ['Στυλ', p.brief.style], ['Συντήρηση', p.brief.care]]);
+    if (wants) h += `<h2>Τι θέλει ο πελάτης</h2><table>${wants}</table>`;
+    if (p.subs.length) h += `<h2>Υποέργα</h2><table>${p.subs.map(x => `<tr><th style="width:32%">${esc(x.title)}</th><td class="pre">${esc([x.notes, ...x.reqs.map(r => '• ' + r.text)].filter(Boolean).join('\n'))}</td></tr>`).join('')}</table>`;
+    const td = p.todos.filter(t => !t.done);
+    if (td.length) h += `<h2>Εκκρεμότητες</h2><table>${td.map(t => `<tr><td style="width:8%">☐</td><td>${esc(t.text)}</td></tr>`).join('')}</table>`;
+  }
+  if (o.photos) {
+    const ph = p.photos.filter(x => x.cat !== 'Σχέδιο' && x.cat !== 'Έγγραφο').sort(byDateAsc);
+    if (ph.length) h += `<h2>Φωτογραφίες</h2><div class="pgrid">${ph.map(x => `<figure><img data-photo="${x.id}"><figcaption>${fmtDate(x.date)}${x.caption ? ' · ' + esc(x.caption) : ''}</figcaption></figure>`).join('')}</div>`;
+  }
+  h += `<div class="foot">${esc(brand(p).name)} · ${esc(p.code || '')} · ${fmtDate(today())}</div>`;
+  const pr = $('#print'); pr.innerHTML = h;
+  await fillPhotos(pr);
+  await Promise.all([...pr.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  const name = `${p.code || slug(p.name)}_${client ? 'poreia' : 'anafora'}_${today()}`;
+  if (NATIVE) NATIVE.printPdf(name); else window.print();
 }
 async function printProject(p, o) {
   const T = (rows) => rows.filter(r => r[1]).map(([k, v]) => `<tr><th style="width:32%">${k}</th><td class="pre">${esc(v)}</td></tr>`).join('');
@@ -2513,12 +2637,13 @@ function act(a, ds = {}) {
     case 'sec': v.sec = ds.k; render(true); break;
     case 'newProject': editInfo(newProject({ start: today(), kind: ui.kind }), true); break;
     case 'editInfo': editInfo(p); break;
-    case 'editBrief': form({ title: 'Brief πελάτη', fields: F.brief, value: p.brief, onSave: d => { Object.assign(p.brief, d); } }); break;
+    case 'editBrief': form({ title: 'Τι θέλει ο πελάτης', fields: [...F.brief, ...F.site.map(f => ({ ...f, more: true }))], value: { ...p.brief, ...p.site },
+      onSave: d => { for (const [k, x] of Object.entries(d)) (F.site.some(f => f.k === k) ? p.site : p.brief)[k] = x; } }); break;
     case 'editSite': form({ title: 'Δεδομένα τόπου', fields: F.site, value: p.site, onSave: d => { Object.assign(p.site, d); } }); break;
     case 'projMenu':
       openSheet(`<h2><span>${esc(p.name)}</span><button data-a="close">✕</button></h2><div class="menu">
         <button data-a="claude">✦ Στείλε στο Claude<small>Στοιχεία, επικοινωνία και αίτημα, για σχέδια και κείμενα</small></button>
-        <button data-a="pdf">📄 Εξαγωγή PDF<small>Αναφορά έργου ή έγγραφο για τον πελάτη</small></button>
+        <button data-a="pdf">📄 ${p.kind === 'garden' ? 'Αναφορά έργου (PDF)<small>Τι έγινε: φάσεις, χρήματα, ημερολόγιο, φυτά</small>' : 'Εξαγωγή PDF<small>Αναφορά έργου ή έγγραφο για τον πελάτη</small>'}</button>
         <button data-a="saveMd">⬇ Αποθήκευση ΕΡΓΟ.md<small>Για τον φάκελο του έργου στο NAS</small></button>
         <button data-a="importMd">⬆ Ενημέρωση από ΕΡΓΟ.md<small>Από το NAS ή από απάντηση του Claude</small></button>
         ${p.archived ? '<button data-a="fromArchive">↩ Επαναφορά από το αρχείο<small>Το έργο ξαναμπαίνει στα ενεργά</small></button>'
@@ -2540,6 +2665,17 @@ function act(a, ds = {}) {
       } catch (err) { alert('Δεν διαβάστηκε το ΕΡΓΟ.md: ' + err.message); }
     })(); break;
 
+    case 'addMenu': addMenu(); break;
+    case 'gExp': closeSheet(); gExpForm(p, null, ds.k && ds.k !== '' ? ds.k : null); break;
+    case 'addNote': closeSheet(); noteForm(p, null); break;
+    case 'editNote': noteForm(p, find(p.diary)); break;
+    case 'logF': ui.logF = ds.k; render(); break;
+    case 'logPhase': ui.logPhase = ds.k; if (ds.k) ui.logF = 'all'; v.sec = 'log'; render(true); break;
+    case 'subNote': subNoteForm(p, ds.id ? find(p.subs) : null); break;
+    case 'addDoc': addPhotos(p, false, 'Έγγραφο'); break;
+    case 'editBudget': { const bud = (p.finance.budget ||= {}), b = phaseBy(ds.k);
+      form({ title: `${b.icon} ${b.name} · προϋπολογισμός`, fields: [{ k: 'amount', label: 'Πόσα υπολόγιζα να κοστίσει €', type: 'money' }], value: { amount: bud[ds.k] || '' },
+        onSave: d => { if (num(d.amount)) bud[ds.k] = d.amount; else delete bud[ds.k]; } }); break; }
     case 'addDiary': editList(p, 'diary', F.diary, null, ds.type || 'Νέα εγγραφή', { type: ds.type || 'Ραντεβού', date: today(), time: ds.type === 'Σημείωση' ? nowTime() : '', dur: '60' }); break;
     case 'editDiary': {
       const pp = proj(ds.pid) || p; const item = pp.diary.find(x => x.id === ds.id);
@@ -2558,23 +2694,16 @@ function act(a, ds = {}) {
     case 'editComm': commForm(p, find(p.comms)); break;
     case 'msgImg': viewPhoto(p, { id: ds.id, date: '', cat: 'Επικοινωνία' }, true); break;
     case 'formImgAdd': (async () => {
-      const files = await pickFiles({ accept: 'image/*', multiple: true });
+      const files = await pickFiles({ accept: 'image/*', multiple: ds.cam !== '1', capture: ds.cam === '1' });
       for (const f of files) { const id = uid(); await putPhoto(id, await shrinkImage(f, 2000)); formImages.push(id); }
       showFormImages();
     })(); break;
     case 'formImgDel': formImages = formImages.filter(x => x !== ds.id); showFormImages(); break;
     case 'toggleMsg': ui.openMsg.has(ds.id) ? ui.openMsg.delete(ds.id) : ui.openMsg.add(ds.id); render(); break;
-    case 'cycleStage': { const s = p.stages[ds.i]; s.state = STATES[(STATES.indexOf(s.state) + 1) % STATES.length]; touch(p); askArchive(p); break; }
     case 'archive': ui.archive = ds.v === '1'; render(true); break;
     case 'toArchive': closeSheet(); if (!confirm(`Ολοκληρώθηκε το έργο «${p.name}»; Θα φύγει από τη λίστα και θα πάει στο αρχείο.`)) return;
       p.archived = true; p.finished = today(); save(); stack.pop(); render(true); toast('Το έργο πήγε στο αρχείο'); break;
     case 'fromArchive': closeSheet(); p.archived = false; touch(p); toast('Το έργο επέστρεψε στα ενεργά'); break;
-    case 'editStage': {
-      const s = p.stages[ds.i];
-      form({ title: `${ds.i}. ${STAGES[ds.i][0]}`, fields: F.stage, value: { ...s, state: `${s.state} ${STATE_NAMES[s.state]}` },
-        onSave: d => { Object.assign(s, d, { state: d.state.split(' ')[0] }); setTimeout(() => askArchive(p), 100); } });
-      break;
-    }
     case 'addPlant': editList(p, 'plants', F.plant, null, 'Νέο φυτό', {}); break;
     case 'editPlant': editList(p, 'plants', F.plant, find(p.plants), 'Φυτό'); break;
     case 'fromLib': {
@@ -2617,11 +2746,12 @@ function act(a, ds = {}) {
     case 'addFin':
     case 'editFin': {
       const item = ds.id ? p.finance.items.find(x => x.id === ds.id) : null;
-      if (a === 'addFin' && ds.type === 'Έξοδο' && !ds.planned) { expSheet(p); break; }
-      if (item && item.type === 'Έξοδο' && !item.planned && !item.wid) { expenseForm(p, null, item); break; }
+      if (a === 'addFin') closeSheet();
+      if (a === 'addFin' && ds.type === 'Έξοδο' && !ds.planned) { if (p.kind === 'garden') gExpForm(p, null); else expSheet(p); break; }
+      if (item && item.type === 'Έξοδο' && !item.planned && !item.wid) { if (p.kind === 'garden') gExpForm(p, item); else expenseForm(p, null, item); break; }
       const x = item || { id: uid(), type: ds.type || 'Είσπραξη', date: today(), planned: ds.planned === '1', ...(ds.cat ? { cat: ds.cat } : {}) };
       if (!item && x.type === 'Είσπραξη') {
-        const paid = p.finance.items.filter(i => i.type === 'Είσπραξη').map(i => i.cat);
+        const paid = p.finance.items.filter(i => i.type === 'Είσπραξη' && (!i.planned || x.planned)).map(i => i.cat);
         x.cat = !paid.includes('Προκαταβολή') ? 'Προκαταβολή' : PAY_CATS.slice(1, 6).find(c => !paid.includes(c)) || '';
       }
       const buy = ds.buy === '1' || (item && x.type === 'Έξοδο');
@@ -2629,7 +2759,11 @@ function act(a, ds = {}) {
         : f.k === 'desc' && buy ? { ...f, label: 'Από πού / τι (π.χ. φυτώριο, 20 λεβάντες)', more: false } : f);
       form({ title: item ? (x.planned ? 'Δόση (αναμένεται)' : x.type === 'Έξοδο' ? 'Αγορά / έξοδο' : x.type) : x.planned ? 'Νέα δόση στο πρόγραμμα'
         : ds.buy ? `Νέα ${EXP_EXTRA.includes(ds.cat) ? 'δαπάνη' : 'αγορά'}${ds.cat ? ' · ' + ds.cat : ''}` : `Νέα ${x.type === 'Έξοδο' ? 'δαπάνη' : 'είσπραξη'}`, fields, value: x,
-        onSave: d => { if (ds.buy && !d.cat) { alert('Διάλεξε κατηγορία (φυτά, άρδευση…).'); return false; } Object.assign(x, d); if (!item) p.finance.items.push(x); },
+        onSave: d => { if (ds.buy && !d.cat) { alert('Διάλεξε κατηγορία (φυτά, άρδευση…).'); return false; }
+          // Είσπραξη δόσης που ήταν στο πρόγραμμα: κλείνει εκείνη, δεν γράφεται δεύτερη.
+          const pl = !item && !d.planned && d.type === 'Είσπραξη' && d.cat && p.finance.items.find(i => i.planned && i.type === 'Είσπραξη' && i.cat === d.cat);
+          if (pl) { Object.assign(pl, d, { planned: false }); return; }
+          Object.assign(x, d); if (!item) p.finance.items.push(x); },
         onDelete: item ? () => { if (!confirmDel('η κίνηση')) return false; p.finance.items = p.finance.items.filter(y => y !== item); } : null });
       const sync = () => {
         const sel = $('#frm [name=cat]'), t = $('#frm [name=type]').value, v = sel.value || x.cat || '';
@@ -2684,7 +2818,7 @@ function act(a, ds = {}) {
       break;
     case 'quickPot': quickPotOffer(); break;
     case 'addWorker': workerForm(p, null); break;
-    case 'addWork': workForm(p, null, ds.k); break;
+    case 'addWork': closeSheet(); workForm(p, null, BUILD.some(b => b.k === ds.k) ? ds.k : undefined); break;
     case 'editWork': workForm(p, p.work.find(e => e.id === ds.id)); break;
     case 'cycleBuild': { const b = (p.build[ds.k] ||= {}); b.state = STATES[(STATES.indexOf(b.state || '⬜') + 1) % STATES.length]; touch(p); askArchiveBuild(p); break; }
     case 'addSmall': { const t = expTiles(p).find(y => y.key === 's:' + ds.k); if (t) { expenseForm(p, t, null); break; }
@@ -2800,7 +2934,11 @@ function act(a, ds = {}) {
         { k: 'offer', label: 'Ποσό που δίνεις € (κενό = ο υπολογισμός)', type: 'money' }, { k: 'agreed', label: 'Συμφωνημένο € (αν διαφέρει)', type: 'money', more: true },
         { k: 'offerDate', label: 'Ημ. αποστολής', type: 'date', more: true }, { k: 'notes', label: 'Σημειώσεις', type: 'textarea', more: true }],
         value: p.finance, onSave: d => { Object.assign(p.finance, d); } }); break; }
-      form({ title: 'Προσφορά', fields: F.offer, value: p.finance, onSave: d => { Object.assign(p.finance, d); } }); break;
+      form({ title: '🤝 Συμφωνία', value: p.finance, onSave: d => { Object.assign(p.finance, d); },
+        fields: [{ k: 'agreed', label: 'Συμφωνήσαμε €', type: 'money' }, { k: 'offerState', label: 'Κατάσταση', type: 'select', options: OFFER_STATES },
+          { k: 'offer', label: 'Προσφορά που έδωσα € (αν διαφέρει)', type: 'money', more: true }, { k: 'offerDate', label: 'Ημ. προσφοράς', type: 'date', more: true },
+          { k: 'notes', label: 'Σημειώσεις (ΦΠΑ, όροι πληρωμής…)', type: 'textarea', more: true }],
+        extra: num(p.finance.agreed) || !offerTotal(p) ? '' : `<div class="mute small">Κενό «Συμφωνήσαμε» = μετράει η προσφορά ${money(offerTotal(p))}.</div>` }); break;
     case 'addPhoto': addPhotos(p, ds.cam === '1'); break;
     case 'addPlan': addPhotos(p, false, 'Σχέδιο'); break;
     case 'viewPhoto': viewPhoto(p, find(p.photos)); break;
