@@ -17,7 +17,7 @@ const STATES = ['⬜', '🟡', '🟢', '⏭'];
 const BUILD = [
   { k: 'prep', name: 'Προετοιμασία', icon: '🪓', tasks: ['Κλαδέματα', 'Χωματουργικά'], cats: [] },
   { k: 'irr', name: 'Αρδευτικά', icon: '💧', tasks: ['Υποδομή', 'ΦΕΑ', 'Πότισμα'], cats: ['Άρδευση'] },
-  { k: 'plant', name: 'Φυτεύσεις', icon: '🌳', tasks: ['Δένδρα', 'Θάμνοι'], cats: ['Φυτά'] },
+  { k: 'plant', name: 'Φυτεύσεις', icon: '🌳', tasks: ['Δένδρα', 'Θάμνοι', 'Γκαζόν'], cats: ['Φυτά', 'Γκαζόν'] },
   { k: 'deco', name: 'Διακοσμητικά', icon: '🪨', tasks: ['Ψηφίδες', 'Άλλα διακοσμητικά'], cats: ['Ψηφίδα'] },
   { k: 'hand', name: 'Παράδοση', icon: '🤝', tasks: ['Καθαρισμός', 'Έλεγχος'], cats: [] },
 ];
@@ -714,7 +714,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα 1.15</div>`;
+  <div class="mute small" style="text-align:center">Έργα 1.16</div>`;
 }
 
 /* ---------- project ---------- */
@@ -879,7 +879,7 @@ function dayN(n) { return `${fmtN(n, Number.isInteger(n) ? 0 : 1)} ${n === 1 ? '
 function workerOf(p, id) { return p.finance.workers.find(w => w.id === id); }
 function buildStats(p) {
   const out = {};
-  for (const b of BUILD) out[b.k] = { dates: new Set(), tasks: {}, people: new Set(), cost: 0, entries: [] };
+  for (const b of BUILD) out[b.k] = { dates: new Set(), tasks: {}, people: new Set(), cost: 0, entries: [], day: 0 };
   for (const e of p.work) {
     const o = out[e.stage]; if (!o) continue;
     o.entries.push(e); e.dates.forEach(d => o.dates.add(d));
@@ -887,52 +887,75 @@ function buildStats(p) {
     e.who.forEach(id => { const w = workerOf(p, id); if (w) o.people.add(w.name); });
   }
   for (const w of p.finance.workers) for (const r of workerLedger(p, w)) if (r.src === 'work' && out[r.stage]) out[r.stage].cost += r.cost;
-  const exps = p.finance.items.filter(i => i.type === 'Έξοδο' && !i.planned);
-  for (const b of BUILD) out[b.k].mat = exps.filter(i => b.cats.includes(i.cat)).reduce((s, i) => s + num(i.amount), 0);
+  const exps = p.finance.items.filter(i => i.type === 'Έξοδο' && !i.planned && !i.wid);
+  for (const b of BUILD) {
+    const o = out[b.k], ids = new Set(o.entries.map(e => e.id));
+    o.mat = exps.filter(i => b.cats.includes(i.cat)).reduce((s, i) => s + num(i.amount), 0);
+    // Έξοδα που γράφτηκαν μέσα σε μέρα εργασίας (καφέδες, βενζίνη…) και δεν είναι ήδη στα υλικά της φάσης.
+    o.day = exps.filter(i => ids.has(i.wk) && !b.cats.includes(i.cat)).reduce((s, i) => s + num(i.amount), 0);
+  }
   return out;
 }
+function workExpenses(p, e) { return p.finance.items.filter(i => i.wk === e.id && !i.wid && i.type === 'Έξοδο'); }
 function buildSec(p) {
   const st = buildStats(p), now = buildNow(p);
   const allDays = new Set(p.work.flatMap(e => e.dates)).size;
-  const labour = BUILD.reduce((s, b) => s + st[b.k].cost, 0);
+  const labour = BUILD.reduce((s, b) => s + st[b.k].cost, 0), extra = BUILD.reduce((s, b) => s + st[b.k].day, 0);
   return `<div class="btns bigbtns"><button class="btn" data-a="addWork">＋ Μέρα εργασίας</button></div>
-  <div class="mute small" style="margin:0 2px 10px">${allDays ? `${dayN(allDays)} στο έργο · εργατικά ${money(labour)}` : 'Γράψε πότε πήγες, τι δουλέψατε και με ποιους. Οι μέρες περνάνε στα μεροκάματα των Οικονομικών.'}</div>
+  <div class="mute small" style="margin:0 2px 10px">${allDays ? `${dayN(allDays)} στο έργο · εργατικά ${money(labour)}${extra ? ` · έξοδα ημερών ${money(extra)}` : ''}` : 'Γράψε πότε πήγες, τι δουλέψατε, με ποιους, τι μεροκάματο πήραν και τι ξόδεψες τη μέρα εκείνη.'}</div>
   ${BUILD.map(b => {
     const o = st[b.k], state = p.build[b.k]?.state || '⬜';
     const tasks = Object.entries(o.tasks).map(([t, d]) => `${esc(t)} ${dayN(d.size)}`);
     const list = [...o.entries].sort((x, y) => (y.dates[y.dates.length - 1] || '').localeCompare(x.dates[x.dates.length - 1] || ''));
+    const costs = [o.cost && `εργατικά ${money(o.cost)}`, o.mat && `υλικά (${esc(b.cats.join(', '))}) ${money(o.mat)}`, o.day && `έξοδα ημερών ${money(o.day)}`].filter(Boolean);
     return `<div class="card" style="${b === now ? 'border-color:var(--green);box-shadow:inset 3px 0 0 var(--green)' : ''}">
       <div class="row"><button class="st bst" data-a="cycleBuild" data-k="${b.k}" title="${STATE_NAMES[state]}">${state}</button>
         <div class="grow"><div class="t">${b.icon} ${esc(b.name)}</div><div class="mute small">${esc(b.tasks.join(' · '))}</div></div>
         <button class="act" data-a="addWork" data-k="${b.k}">＋</button></div>
       ${o.dates.size ? `<div style="margin-top:8px"><b>${dayN(o.dates.size)}</b>${tasks.length ? ` <span class="mute small">(${tasks.join(' · ')})</span>` : ''}</div>
         ${o.people.size ? `<div class="mute small">με: ${esc([...o.people].join(', '))}</div>` : ''}` : ''}
-      ${o.cost || o.mat ? `<div class="small" style="margin-top:4px">${[o.cost && `εργατικά ${money(o.cost)}`, o.mat && `υλικά (${esc(b.cats.join(', '))}) ${money(o.mat)}`].filter(Boolean).join(' · ')}${o.cost && o.mat ? ` · <b>σύνολο ${money(o.cost + o.mat)}</b>` : ''}</div>` : ''}
-      ${list.map(e => `<div class="item" data-a="editWork" data-id="${e.id}" style="padding:8px 10px;margin:8px 0 0">
+      ${costs.length ? `<div class="small" style="margin-top:4px">${costs.join(' · ')}${costs.length > 1 ? ` · <b>σύνολο ${money(o.cost + o.mat + o.day)}</b>` : ''}</div>` : ''}
+      ${list.map(e => { const ex = workExpenses(p, e).reduce((s, i) => s + num(i.amount), 0), n = e.dates.length * (e.half ? 0.5 : 1);
+        const who = e.who.map(id => { const w = workerOf(p, id); if (!w) return ''; const rate = num((e.wages || {})[id] || w.wage);
+          return `${esc(w.name)}${rate ? ` ${money(rate * n)}` : ''}${(e.paid || []).includes(id) ? ' ✓' : ''}`; }).filter(Boolean);
+        return `<div class="item" data-a="editWork" data-id="${e.id}" style="padding:8px 10px;margin:8px 0 0">
         <div>${e.dates.map(d => fmtDate(d).slice(0, 5)).join(', ')}${e.half ? ' · μισή' : ''}${e.task ? ' · <b>' + esc(e.task) + '</b>' : ''}</div>
-        <div class="mute small">${esc(e.who.map(id => workerOf(p, id)?.name).filter(Boolean).join(', ') || 'μόνος')}${e.note ? ' · ' + esc(e.note) : ''}</div></div>`).join('')}</div>`;
+        <div class="mute small">${who.join(', ') || 'μόνος'}${ex ? ` · έξοδα ${money(ex)}` : ''}${e.note ? ' · ' + esc(e.note) : ''}</div></div>`; }).join('')}</div>`;
   }).join('')}
+  ${p.kind !== 'pot' ? workersCard(p, true) : ''}
   <div class="mute small" style="margin:0 2px">Πάτα το ⬜ για την κατάσταση: ⬜ → 🟡 σε εξέλιξη → 🟢 τελείωσε → ⏭ δεν χρειάζεται.</div>`;
 }
+// Μέρα εργασίας: φάση, εργασία, ημερομηνίες, με ποιους (μεροκάματο και αν πληρώθηκαν) και τα έξοδα της μέρας.
+// Τα έξοδα γράφονται στα Οικονομικά με wk = id της μέρας· οι πληρωμές με wid + wk.
 function workForm(p, e, stageK) {
   const isNew = !e;
   const last = [...p.work].sort((a, b) => (b.dates[0] || '').localeCompare(a.dates[0] || ''))[0];
-  e ||= { id: uid(), dates: [today()], stage: stageK || (buildNow(p) || BUILD[0]).k, task: '', who: last ? [...last.who] : [], half: false, note: '' };
-  const B = k => BUILD.find(b => b.k === k) || BUILD[0];
-  const sb = B(e.stage);
-  const people = [...p.finance.workers.map(w => ({ v: w.id, name: w.name })),
-    ...db.partners.filter(x => !p.finance.workers.some(w => w.pid === x.id || w.name === x.name)).map(x => ({ v: 'p:' + x.id, name: x.name }))]
+  e ||= { id: uid(), dates: [today()], stage: stageK || (buildNow(p) || BUILD[0]).k, task: '', who: last ? [...last.who] : [], wages: {}, paid: [], half: false, note: '' };
+  e.wages ||= {}; e.paid ||= [];
+  const sb = BUILD.find(b => b.k === e.stage) || BUILD[0];
+  const people = [...p.finance.workers.map(w => ({ v: w.id, name: w.name, wage: e.wages[w.id] || w.wage || '' })),
+    ...db.partners.filter(x => !p.finance.workers.some(w => w.pid === x.id || w.name === x.name)).map(x => ({ v: 'p:' + x.id, name: x.name, wage: '' }))]
     .sort((a, b) => a.name.localeCompare(b.name, 'el'));
+  const T = expTiles(p), lab = y => y.icon + ' ' + y.label;
+  const tileOf = i => T.find(y => y.cat === (i.cat || '') && (y.small || '') === (i.cat === 'Μικροέξοδα' ? i.small || 'Άλλο' : '')) || T[0];
   const dateRow = d => `<div class="row" style="margin-bottom:6px"><input type="date" class="wdate" value="${esc(d)}" style="flex:1"><button type="button" class="act wdel" aria-label="Αφαίρεση">✕</button></div>`;
+  const personRow = x => { const on = e.who.includes(x.v);
+    return `<div class="person"><label class="pk"><input type="checkbox" value="${esc(x.v)}" ${on ? 'checked' : ''}><span>${esc(x.name)}</span></label>
+      <div class="pwage" ${on ? '' : 'hidden'}><input class="wwage" inputmode="decimal" placeholder="μεροκάματο €" value="${esc(x.wage)}"><span>€ / μέρα</span>
+        <label class="cb"><input type="checkbox" class="wpaid" ${e.paid.includes(x.v) ? 'checked' : ''}><span>πληρώθηκε</span></label></div></div>`; };
+  const expRow = (i = {}) => `<div class="row wexp" style="margin-bottom:6px;gap:6px"><select class="wecat" style="flex:1 1 9em;min-width:0">${T.map(y => `<option ${i.cat !== undefined && lab(tileOf(i)) === lab(y) ? 'selected' : ''}>${esc(lab(y))}</option>`).join('')}</select>
+    <input class="weamt" inputmode="decimal" placeholder="€" value="${esc(i.amount || '')}" style="flex:0 1 5em;min-width:4em"><button type="button" class="act wedel" aria-label="Αφαίρεση">✕</button></div>`;
+  const firstSmall = { cat: 'Μικροέξοδα', small: 'Κολατσιό / καφές' };
   form({ title: isNew ? 'Μέρα εργασίας' : `${sb.icon} ${sb.name}`,
     fields: [{ k: 'stage', label: 'Φάση', type: 'select', options: BUILD.map(b => `${b.icon} ${b.name}`) },
       { k: 'task', label: 'Εργασία (αν θέλεις)', type: 'select', options: ['', ...sb.tasks] }],
     value: { stage: `${sb.icon} ${sb.name}`, task: e.task },
     extra: `<div class="f"><span>Ημερομηνίες</span><div id="wdates">${e.dates.map(dateRow).join('')}</div>
         <button type="button" class="btn alt sm" id="wdAdd">＋ άλλη μέρα</button></div>
-      <div class="f"><span>Με ποιους</span><div class="pick" id="wwho">${people.map(x => `<label class="pk"><input type="checkbox" value="${esc(x.v)}" ${e.who.includes(x.v) ? 'checked' : ''}><span>${esc(x.name)}</span></label>`).join('')
-        || '<div class="mute small">Κανένας συνεργάτης ακόμη.</div>'}</div>
+      <div class="f"><span>Με ποιους · μεροκάματο</span><div id="wwho">${people.map(personRow).join('') || '<div class="mute small">Κανένας συνεργάτης ακόμη.</div>'}</div>
         <button type="button" class="btn alt sm" id="wpNew">＋ Άλλος</button></div>
+      <div class="f"><span>Έξοδα της μέρας (καφέδες, βενζίνη, υλικά…)</span><div id="wexps">${workExpenses(p, e).map(expRow).join('')}</div>
+        <button type="button" class="btn alt sm" id="weAdd">＋ έξοδο</button></div>
       <details class="more"><summary>Περισσότερα</summary>
         <label class="f cb"><input type="checkbox" id="whalf" ${e.half ? 'checked' : ''}><span>Μισή μέρα</span></label>
         <label class="f"><span>Σημείωση</span><textarea id="wnote">${esc(e.note || '')}</textarea></label></details>`,
@@ -940,20 +963,36 @@ function workForm(p, e, stageK) {
       const dates = [...new Set([...document.querySelectorAll('#wdates .wdate')].map(x => x.value).filter(Boolean))].sort();
       if (!dates.length) { alert('Βάλε τουλάχιστον μία ημερομηνία.'); return false; }
       const nb = BUILD.find(b => `${b.icon} ${b.name}` === d.stage) || sb;
-      const who = [];
-      for (const v of [...document.querySelectorAll('#wwho input:checked')].map(x => x.value)) {
-        if (!v.startsWith('p:')) { who.push(v); continue; }
-        const pt = db.partners.find(x => x.id === v.slice(2)); if (!pt) continue;
-        const wage = (prompt(`Ημερομίσθιο για ${pt.name} € (κενό αν δεν πληρώνεται μεροκάματο):`) || '').trim();
-        const w = { id: uid(), name: pt.name, pid: pt.id, wage, notes: '', days: [] };
-        p.finance.workers.push(w); who.push(w.id);
+      const half = $('#whalf').checked, n = dates.length * (half ? 0.5 : 1);
+      const who = [], wages = {}, paid = [];
+      for (const row of document.querySelectorAll('#wwho .person')) {
+        const cb = row.querySelector('.pk input'); if (!cb.checked) continue;
+        let id = cb.value, wage = row.querySelector('.wwage').value.trim().replace(',', '.');
+        if (id.startsWith('p:')) {
+          const pt = db.partners.find(x => x.id === id.slice(2)); if (!pt) continue;
+          const w = { id: uid(), name: pt.name, pid: pt.id, wage, notes: '', days: [] }; p.finance.workers.push(w); id = w.id;
+        }
+        const w = workerOf(p, id); if (!w.wage && wage) w.wage = wage;   // το πρώτο μεροκάματο γίνεται το συνηθισμένο του
+        who.push(id); if (wage && num(wage) !== num(w.wage)) wages[id] = wage;
+        if (row.querySelector('.wpaid').checked) paid.push(id);
       }
-      Object.assign(e, { dates, stage: nb.k, task: nb.tasks.includes(d.task) ? d.task : '', who, half: $('#whalf').checked, note: $('#wnote').value.trim() });
+      Object.assign(e, { dates, stage: nb.k, task: nb.tasks.includes(d.task) ? d.task : '', who, wages, paid, half, note: $('#wnote').value.trim() });
       if (isNew) p.work.push(e);
+      // Πληρωμές και έξοδα της μέρας: ξαναγράφονται από τη φόρμα.
+      const day = dates[dates.length - 1];
+      p.finance.items = p.finance.items.filter(i => i.wk !== e.id);
+      for (const id of paid) { const w = workerOf(p, id), rate = num(wages[id] || w.wage);
+        if (rate) p.finance.items.push({ id: uid(), type: 'Έξοδο', cat: 'Εργατικά', desc: w.name, wid: id, wk: e.id, amount: String(Math.round(rate * n * 100) / 100), date: day }); }
+      for (const row of document.querySelectorAll('#wexps .wexp')) {
+        const amt = row.querySelector('.weamt').value.trim(); if (!num(amt)) continue;
+        const t = T.find(y => lab(y) === row.querySelector('.wecat').value) || T[0];
+        p.finance.items.push({ id: uid(), type: 'Έξοδο', cat: t.cat, ...(t.small ? { small: t.small } : {}), desc: t.small || nb.name + (e.task ? ' · ' + e.task : ''), amount: amt, date: day, wk: e.id });
+      }
       const bs = (p.build[nb.k] ||= {}); if (!bs.state || bs.state === '⬜') bs.state = '🟡';
       toast(`✓ ${nb.name}: ${dayN(dates.length)}`);
     },
-    onDelete: isNew ? null : () => { if (!confirmDel('η εγγραφή εργασίας')) return false; p.work = p.work.filter(x => x !== e); } });
+    onDelete: isNew ? null : () => { if (!confirmDel('η μέρα εργασίας μαζί με τις πληρωμές και τα έξοδά της')) return false;
+      p.work = p.work.filter(x => x !== e); p.finance.items = p.finance.items.filter(i => i.wk !== e.id); } });
   const box = $('#wdates');
   $('#wdAdd').addEventListener('click', () => {
     const ds = [...box.querySelectorAll('.wdate')].map(x => x.value).filter(Boolean).sort();
@@ -961,11 +1000,17 @@ function workForm(p, e, stageK) {
     box.insertAdjacentHTML('beforeend', dateRow(n.toISOString().slice(0, 10)));
   });
   box.addEventListener('click', ev => { const b = ev.target.closest('.wdel'); if (b && box.querySelectorAll('.wdate').length > 1) b.closest('.row').remove(); });
+  const whoBox = $('#wwho');
+  whoBox.addEventListener('change', ev => { const cb = ev.target.closest('.pk input'); if (!cb) return;
+    const pw = cb.closest('.person').querySelector('.pwage'); pw.hidden = !cb.checked; if (cb.checked && !pw.querySelector('.wwage').value) pw.querySelector('.wwage').focus(); });
   $('#wpNew').addEventListener('click', () => {
     const n = (prompt('Όνομα (μπαίνει και στους Συνεργάτες):') || '').trim(); if (!n) return;
     let pt = db.partners.find(x => x.name === n); if (!pt) { pt = { id: uid(), name: n }; db.partners.push(pt); save(); }
-    $('#wwho').insertAdjacentHTML('beforeend', `<label class="pk"><input type="checkbox" value="p:${esc(pt.id)}" checked><span>${esc(n)}</span></label>`);
+    whoBox.insertAdjacentHTML('beforeend', personRow({ v: 'p:' + pt.id, name: n, wage: '' }).replace('type="checkbox" value', 'type="checkbox" checked value').replace('class="pwage" hidden', 'class="pwage"'));
   });
+  const exBox = $('#wexps');
+  $('#weAdd').addEventListener('click', () => { exBox.insertAdjacentHTML('beforeend', expRow(firstSmall)); exBox.lastElementChild.querySelector('.weamt').focus(); });
+  exBox.addEventListener('click', ev => { const b = ev.target.closest('.wedel'); if (b) b.closest('.wexp').remove(); });
   $('#frm [name=stage]').addEventListener('change', ev => {
     const nb = BUILD.find(b => `${b.icon} ${b.name}` === ev.target.value) || BUILD[0];
     $('#frm [name=task]').innerHTML = ['', ...nb.tasks].map(o => `<option>${esc(o)}</option>`).join('');
@@ -1119,7 +1164,7 @@ function financeSec(p) {
       ${(o.images || []).length ? `<div class="grid" style="margin-top:6px">${o.images.map(id => `<button class="ph" data-a="offerImg" data-id="${id}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
       <div class="btns" style="margin:8px 0 0"><button class="act" data-a="chooseOffer" data-sid="${x.id}" data-id="${o.id}">${o.chosen ? '✓ Επιλεγμένη' : 'Επιλογή'}</button></div></div>`).join('')}
     <div class="btns" style="margin:4px 0 8px"><button class="btn alt sm" data-a="addOfferRow" data-sid="${x.id}">＋ Προσφορά</button></div>`).join('')}</div>` : ''}
-  ${workersCard(p)}
+  ${p.kind === 'pot' ? workersCard(p) : labourLink(p)}
   ${smallCard(p)}
   ${paymentsHtml(p)}`;
 }
@@ -1144,7 +1189,7 @@ function potFinanceSec(p) {
       ${num(fin.offer) ? `<div class="mute small">Η προσφορά που έδωσες: <b>${money(fin.offer)}</b></div>` : ''}</div>
     ${fin.notes ? `<div class="mute" style="margin-top:8px;white-space:pre-wrap">${esc(fin.notes)}</div>` : ''}
     ${p.pots.length ? `<div class="btns"><button class="btn sm" data-a="potShare">💬 Στείλε προσφορά</button><button class="btn alt sm" data-a="pdf">📄 PDF προσφοράς</button></div>` : ''}</div>
-  ${workersCard(p)}
+  ${p.kind === 'pot' ? workersCard(p) : labourLink(p)}
   ${smallCard(p)}
   ${paymentsHtml(p)}`;
 }
@@ -1154,13 +1199,14 @@ function potFinanceSec(p) {
 // Κάθε ημερομηνία πληρώνεται μία φορά (ή μισή), είτε γράφτηκε στον εργαζόμενο είτε σε μέρα εργασίας της Κατασκευής.
 function workerLedger(p, w) {
   const rows = w.days.map(d => ({ date: d.date, frac: 1, wage: d.wage, id: d.id, src: 'day', note: d.note }));
-  for (const e of p.work || []) if (e.who.includes(w.id)) for (const dt of e.dates) rows.push({ date: dt, frac: e.half ? 0.5 : 1, id: e.id, src: 'work', stage: e.stage, task: e.task });
+  for (const e of p.work || []) if (e.who.includes(w.id)) for (const dt of e.dates) rows.push({ date: dt, frac: e.half ? 0.5 : 1, id: e.id, src: 'work', stage: e.stage, task: e.task, rate: (e.wages || {})[w.id] });
   const by = new Map(); for (const r of rows) { if (!by.has(r.date)) by.set(r.date, []); by.get(r.date).push(r); }
   const out = [];
   for (const rs of by.values()) {
     const sum = rs.reduce((s, r) => s + r.frac, 0), fr = Math.min(1, sum);
     const manual = rs.find(r => r.src === 'day' && num(r.wage));
-    const amount = manual ? num(manual.wage) : num(w.wage) * fr;
+    const own = rs.find(r => num(r.rate));   // μεροκάματο γραμμένο σε μέρα εργασίας
+    const amount = manual ? num(manual.wage) : num(own ? own.rate : w.wage) * fr;
     for (const r of rs) out.push({ ...r, share: fr * r.frac / sum, cost: amount * r.frac / sum });
   }
   return out.sort(byDateAsc);
@@ -1172,7 +1218,14 @@ function workerCalc(p, w) {
   return { n, due, paid, owed: due - paid, L };
 }
 function workerPartner(w) { return db.partners.find(x => x.id === w.pid) || db.partners.find(x => x.name === w.name) || {}; }
-function workersCard(p) {
+function labourLink(p) {
+  const ws = p.finance.workers; if (!ws.length) return '';
+  const t = ws.reduce((a, w) => { const c = workerCalc(p, w); a.n += c.n; a.due += c.due; a.owed += c.owed; return a; }, { n: 0, due: 0, owed: 0 });
+  return `<div class="card" data-a="sec" data-k="build"><h3><span class="sp">👷 Εργατικά</span><span class="act">→ Κατασκευή</span></h3>
+    <div><b>${dayN(t.n)} · ${money(t.due)}</b>${t.owed > 0.005 ? ` <span class="badge warn wrap">οφείλονται ${money(t.owed)}</span>` : t.n ? ' <span class="badge">✓ εξοφλήθηκαν</span>' : ''}</div>
+    <div class="mute small">${esc(ws.map(w => w.name).join(', '))}</div></div>`;
+}
+function workersCard(p, inBuild) {
   const ws = p.finance.workers;
   const tot = ws.reduce((t, w) => { const c = workerCalc(p, w); t.n += c.n; t.due += c.due; t.owed += c.owed; return t; }, { n: 0, due: 0, owed: 0 });
   return `<div class="card"><h3><span class="sp">👷 Έκτακτοι εργαζόμενοι</span></h3>
@@ -1190,10 +1243,11 @@ function workersCard(p) {
         <div style="margin-top:6px"><b>${dayN(c.n)} · ${money(c.due)}</b>${c.paid ? ` <span class="mute small">πληρώθηκαν ${money(c.paid)}</span>` : ''}
           ${c.owed > 0.005 ? ` <span class="badge warn">οφείλονται ${money(c.owed)}</span>` : c.n ? ' <span class="badge">✓ εξοφλήθηκε</span>' : ''}</div>
         ${w.notes ? `<div class="mute small" style="white-space:pre-wrap;margin-top:4px">${esc(w.notes)}</div>` : ''}
-        <div class="btns" style="margin:8px 0 0"><button class="btn sm" data-a="workToday" data-w="${w.id}">＋ Σήμερα</button>
+        ${inBuild ? (c.owed > 0.005 ? `<div class="btns" style="margin:8px 0 0"><button class="btn alt sm" data-a="payWorker" data-w="${w.id}">💶 Πληρωμή</button></div>` : '') + '</div>'
+        : `<div class="btns" style="margin:8px 0 0"><button class="btn sm" data-a="workToday" data-w="${w.id}">＋ Σήμερα</button>
           <button class="btn alt sm" data-a="addWorkDay" data-w="${w.id}">＋ Μέρα</button>
-          ${c.owed > 0.005 ? `<button class="btn alt sm" data-a="payWorker" data-w="${w.id}">💶 Πληρωμή</button>` : ''}</div></div>`;
-    }).join('') || '<div class="mute">Όποιος δουλεύει με μεροκάματο: ποιες μέρες ήρθε και πόσο πήρε.</div>'}
+          ${c.owed > 0.005 ? `<button class="btn alt sm" data-a="payWorker" data-w="${w.id}">💶 Πληρωμή</button>` : ''}</div></div>`}`;
+    }).join('') || `<div class="mute">${inBuild ? 'Μπαίνουν μόνοι τους από τις μέρες εργασίας.' : 'Όποιος δουλεύει με μεροκάματο: ποιες μέρες ήρθε και πόσο πήρε.'}</div>`}
     ${ws.length ? `<div class="frow tot"><div class="row wrap"><div class="grow">Σύνολο εργατικών · ${dayN(tot.n)}</div><div class="fa">${money(tot.due)}</div></div>
       ${tot.owed > 0.005 ? `<div class="mute small">οφείλονται ${money(tot.owed)}</div>` : ''}</div>` : ''}
     <div class="btns"><button class="btn sm" data-a="addWorker">＋ Εργαζόμενος</button>${NATIVE ? '<button class="btn alt sm" data-a="workerContacts">📇 Από «Συνεργάτες»</button>' : ''}</div></div>`;
@@ -1277,7 +1331,7 @@ function workerForm(p, w, name = '') {
     onDelete: isNew ? null : () => {
       if (!confirmDel(`ο «${w.name}» με τις μέρες του (οι πληρωμές μένουν στις κινήσεις)`)) return false;
       p.finance.workers = p.finance.workers.filter(y => y !== w);
-      for (const e of p.work) e.who = e.who.filter(id => id !== w.id);
+      for (const e of p.work) { e.who = e.who.filter(id => id !== w.id); e.paid = (e.paid || []).filter(id => id !== w.id); if (e.wages) delete e.wages[w.id]; }
     } });
   const sel = $('#frm [name=name]');
   sel.addEventListener('change', () => {
