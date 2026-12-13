@@ -199,3 +199,13 @@ details.more summary { color: var(--green); font-weight: 600; padding: 10px 2px;
 .tile small { display: block; margin-top: 4px; color: var(--mute); font-weight: 400; font-size: .8rem; }
 .tile:active { background: var(--leaf); }
 .bigbtns { margin-bottom: 12px; } .bigbtns .btn { flex: 1 1 8em; font-size: 1.08rem; padding: 14px 10px; }
+/* Κατασκευή */
+.bst { font-size: 1.4rem; width: 46px; height: 46px; border: 0; background: #f3f1ea; border-radius: 10px; flex: none; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.pk { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: #fff; border-radius: 22px; padding: 8px 14px; font-size: 1rem; }
+.pk input { width: 22px; height: 22px; margin: 0; accent-color: var(--green); }
+.pk:has(input:checked) { border-color: var(--green); background: var(--leaf); font-weight: 600; }
+/* σύρσιμο σελίδας */
+@keyframes slideL { from { transform: translateX(48px); opacity: .25; } to { transform: none; opacity: 1; } }
+@keyframes slideR { from { transform: translateX(-48px); opacity: .25; } to { transform: none; opacity: 1; } }
+main.slide-l { animation: slideL .2s ease-out; } main.slide-r { animation: slideR .2s ease-out; }
