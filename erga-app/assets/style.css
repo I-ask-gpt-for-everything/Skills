@@ -242,3 +242,8 @@ main.slide-l { animation: slideL .2s ease-out; } main.slide-r { animation: slide
 .ptile { border: 1px solid var(--line); background: #fff; border-radius: 14px; padding: 8px 4px; text-align: center; color: var(--ink); font-size: .95rem; min-width: 0; overflow-wrap: anywhere; }
 .ptile b { display: block; font-size: 1.6rem; font-weight: 400; line-height: 1.2; }
 .ptile.on { border: 2px solid var(--green); background: var(--leaf); font-weight: 700; }
+.hrow { display: flex; gap: 8px; align-items: baseline; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.hrow > span:first-child { color: var(--mute); font-size: .9rem; white-space: nowrap; }
+.hrow .grow { flex: 1 1 auto; min-width: 0; }
+.hrow > span:last-child, .hrow b { white-space: nowrap; margin-left: auto; }
+.hrow.pay { color: var(--ok); }
