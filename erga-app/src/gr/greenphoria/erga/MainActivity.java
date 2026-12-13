@@ -12,6 +12,7 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.provider.ContactsContract;
 import android.util.Base64;
 import android.widget.LinearLayout;
@@ -149,7 +150,7 @@ public class MainActivity extends Activity {
                         cameraUri = null; // fall back to the picker
                     }
                 }
-                Intent pick = p.createIntent();
+                Intent pick = pickIntent(p);
                 if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
                     pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
@@ -169,6 +170,32 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
+    /** WebView's own createIntent() keeps only the first accept type, and ".csv"-style
+     *  extensions are not mime types, so build the picker intent with every type. */
+    private static Intent pickIntent(WebChromeClient.FileChooserParams p) {
+        java.util.LinkedHashSet<String> mimes = new java.util.LinkedHashSet<>();
+        String[] acc = p.getAcceptTypes();
+        if (acc != null) for (String a0 : acc) for (String a : a0.split(",")) {
+            a = a.trim().toLowerCase(java.util.Locale.ROOT);
+            if (a.isEmpty()) continue;
+            if (a.startsWith(".")) {
+                String m = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(a.substring(1));
+                if (m != null) mimes.add(m);
+                if (a.equals(".csv")) { mimes.add("text/csv"); mimes.add("text/comma-separated-values"); }
+                if (a.equals(".xlsx")) mimes.add("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            } else if (a.contains("/")) mimes.add(a);
+        }
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        if (mimes.isEmpty() || mimes.contains("*/*")) { i.setType("*/*"); return i; }
+        if (mimes.size() == 1) { i.setType(mimes.iterator().next()); return i; }
+        boolean allImg = true;
+        for (String m : mimes) if (!m.startsWith("image/")) allImg = false;
+        i.setType(allImg ? "image/*" : "*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+        return i;
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -180,15 +207,17 @@ public class MainActivity extends Activity {
     private String sharedJson(Intent i) {
         if (i == null) return null;
         String a = i.getAction();
-        if (!Intent.ACTION_SEND.equals(a) && !Intent.ACTION_SEND_MULTIPLE.equals(a)) return null;
+        if (!Intent.ACTION_SEND.equals(a) && !Intent.ACTION_SEND_MULTIPLE.equals(a) && !Intent.ACTION_VIEW.equals(a)) return null;
         try {
             JSONObject o = new JSONObject();
             CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
             CharSequence subj = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
             StringBuilder sb = new StringBuilder((subj != null ? subj + "\n" : "") + (t != null ? t : ""));
-            JSONArray imgs = new JSONArray();
+            JSONArray imgs = new JSONArray(), files = new JSONArray();
             java.util.List<Uri> uris = new ArrayList<>();
-            if (Intent.ACTION_SEND.equals(a)) {
+            if (Intent.ACTION_VIEW.equals(a)) {
+                if (i.getData() != null) uris.add(i.getData());
+            } else if (Intent.ACTION_SEND.equals(a)) {
                 Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
                 if (u != null) uris.add(u);
             } else {
@@ -197,6 +226,23 @@ public class MainActivity extends Activity {
             }
             for (Uri u : uris) {
                 String mime = getContentResolver().getType(u);
+                if (mime == null) mime = i.getType();
+                String name = displayName(u);
+                // Λίστες (Excel, CSV): πάνε ως αρχεία στη σελίδα, για εισαγωγή φυτών.
+                if (isSheet(name, mime)) {
+                    try (InputStream in = getContentResolver().openInputStream(u)) {
+                        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                        byte[] b = new byte[65536];
+                        int n;
+                        while ((n = in.read(b)) > 0 && buf.size() < 8000000) buf.write(b, 0, n);
+                        JSONObject f = new JSONObject();
+                        f.put("name", name == null ? "" : name);
+                        f.put("mime", mime == null ? "" : mime);
+                        f.put("data", Base64.encodeToString(buf.toByteArray(), Base64.NO_WRAP));
+                        files.put(f);
+                    } catch (Exception ignored) { }
+                    continue;
+                }
                 // A chat exported from WhatsApp arrives as a .txt file: its text goes into the message.
                 if (mime != null && mime.startsWith("text/")) {
                     try (InputStream in = getContentResolver().openInputStream(u)) {
@@ -208,7 +254,12 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) { }
                     continue;
                 }
-                if (mime == null || !mime.startsWith("image/")) continue;
+                if (mime == null || !mime.startsWith("image/")) {
+                    JSONObject f = new JSONObject();
+                    f.put("name", name == null ? "" : name); f.put("mime", mime == null ? "" : mime); f.put("data", "");
+                    files.put(f);
+                    continue;
+                }
                 try (InputStream in = getContentResolver().openInputStream(u)) {
                     ByteArrayOutputStream buf = new ByteArrayOutputStream();
                     byte[] b = new byte[65536];
@@ -220,11 +271,28 @@ public class MainActivity extends Activity {
             String text = sb.toString().trim();
             o.put("text", text);
             o.put("images", imgs);
-            if (text.isEmpty() && imgs.length() == 0) return null;
+            o.put("files", files);
+            if (text.isEmpty() && imgs.length() == 0 && files.length() == 0) return null;
             return o.toString();
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private String displayName(Uri u) {
+        try (Cursor c = getContentResolver().query(u, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getString(0);
+        } catch (Exception ignored) { }
+        String p = u.getLastPathSegment();
+        return p == null ? "" : p.substring(p.lastIndexOf('/') + 1);
+    }
+
+    private static boolean isSheet(String name, String mime) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        if (n.endsWith(".csv") || n.endsWith(".tsv") || n.endsWith(".xlsx") || n.endsWith(".xls") || n.endsWith(".ods")) return true;
+        if (mime == null) return false;
+        return mime.contains("csv") || mime.contains("tab-separated") || mime.contains("spreadsheet") || mime.contains("ms-excel")
+            || mime.contains("opendocument.spreadsheet");
     }
 
     private static String jsString(String s) {

@@ -676,7 +676,7 @@ function libraryTab() {
   const list = db.library.filter(x => !q || [x.latin, x.greek, x.cat, x.code].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (a.latin || '').localeCompare(b.latin || ''));
   return `<input class="search" placeholder="Αναζήτηση φυτού…" value="${esc(ui.libq)}" data-in="libq">
-    <div class="btns"><button class="btn alt sm" data-a="importCsv" data-to="lib">⬆ Εισαγωγή CSV</button>
+    <div class="btns"><button class="btn alt sm" data-a="importCsv" data-to="lib">⬆ Εισαγωγή Excel / CSV</button>
     <button class="btn alt sm" data-a="exportCsv" data-to="lib">⬇ Εξαγωγή CSV</button></div>
     <div class="mute small" style="margin:0 2px 8px">${db.library.length} φυτά. Το CSV μπορεί να έρθει από το NAS (π.χ. τη βάση φυτών) και διαβάζει στήλες όπως: Κωδικός, Λατινικό, Κοινό όνομα, Κατηγορία, Ύψος, Πλάτος, Γλάστρα/Μέγεθος, Νερό, Έκθεση, Τιμή.</div>
     ${list.map(x => `<div class="item" data-a="editLib" data-id="${x.id}">
@@ -714,7 +714,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα 1.16</div>`;
+  <div class="mute small" style="text-align:center">Έργα 1.17</div>`;
 }
 
 /* ---------- project ---------- */
@@ -771,6 +771,7 @@ function infoSec(p) {
       <div class="stat"><div class="n">${na ? fmtDate(na.date).slice(0, 5) : '—'}</div><div class="l">${na ? esc(`${na.time || ''} ${na.title || na.type}`) : 'Κανένα ραντεβού'}</div></div>
       <div class="stat"><div class="n">${p.plants.reduce((s, x) => s + num(x.qty), 0) || '—'}</div><div class="l">Φυτά (${p.plants.length} είδη)</div></div>
       <div class="stat"><div class="n">${p.todos.filter(t => !t.done).length}</div><div class="l">Ανοιχτές εκκρεμότητες</div></div></div>
+    ${costCard(p)}
     <div class="card"><h3><span class="sp">👤 Πελάτης</span>${NATIVE ? '<button class="act" data-a="syncContacts">🔄</button>' : ''}<button class="act" data-a="editInfo">✎</button></h3>
       <div class="t">${esc(c.name || '—')}</div>
       ${kv([['Τηλέφωνο', c.phone], ['Email', c.email], ['Διεύθυνση', addrText(c.address)], ['Σημειώσεις', c.notes]])}
@@ -795,6 +796,36 @@ function clientActions(p) {
     c.email && `<a class="act" href="mailto:${esc(c.email)}">✉️ Email</a>`,
     (c.address || c.geo || p.location) && `<a class="act" href="${esc(mapHref(p))}">📍 Χάρτης</a>`,
   ].filter(Boolean).join('');
+}
+// Έξοδα του έργου ανά φάση κατασκευής, για τα Στοιχεία: υλικά (κατηγορίες της φάσης + έξοδα των ημερών της) και εργατικά.
+function costSummary(p) {
+  const rows = BUILD.map(b => ({ b, lab: 0, mat: 0 })), other = {};
+  const stageOf = Object.fromEntries(p.work.map(e => [e.id, e.stage]));
+  const add = (k, v) => { other[k] = (other[k] || 0) + v; };
+  for (const i of p.finance.items) {
+    if (i.type !== 'Έξοδο' || i.planned || i.wid) continue;
+    const r = rows.find(x => x.b.cats.includes(i.cat)) || rows.find(x => x.b.k === stageOf[i.wk]);
+    if (r) r.mat += num(i.amount); else add(i.cat || 'Χωρίς κατηγορία', num(i.amount));
+  }
+  for (const w of p.finance.workers) for (const l of workerLedger(p, w)) {
+    const r = l.src === 'work' && rows.find(x => x.b.k === l.stage);
+    if (r) r.lab += l.cost; else add('Εργατικά', l.cost);
+  }
+  const total = rows.reduce((s, r) => s + r.lab + r.mat, 0) + Object.values(other).reduce((s, v) => s + v, 0);
+  return { rows, other, total };
+}
+function costCard(p) {
+  const c = costSummary(p), f = finance(p);
+  if (!c.total && !f.offer) return '';
+  const oth = Object.entries(c.other).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
+  const othSum = oth.reduce((s, [, v]) => s + v, 0);
+  return `<div class="card" data-a="sec" data-k="build"><h3><span class="sp">💶 Έξοδα έργου</span><span class="act">→</span></h3>
+    ${c.rows.map(r => `<div class="frow"><div class="row wrap"><div class="grow">${r.b.icon} ${esc(r.b.name)}</div><div class="fa">${r.lab + r.mat ? money(r.lab + r.mat) : '<span class="mute">—</span>'}</div></div>
+      ${r.lab && r.mat ? `<div class="mute small">υλικά ${money(r.mat)} · εργατικά ${money(r.lab)}</div>` : r.lab ? '<div class="mute small">εργατικά</div>' : ''}</div>`).join('')}
+    ${othSum ? `<div class="frow"><div class="row wrap"><div class="grow">🧾 Λοιπά</div><div class="fa">${money(othSum)}</div></div>
+      <div class="mute small">${oth.map(([k, v]) => `${esc(k)} ${money(v)}`).join(' · ')}</div></div>` : ''}
+    <div class="frow tot"><div class="row wrap"><div class="grow">Σύνολο εξόδων</div><div class="fa">${money(c.total)}</div></div>
+      ${f.offer ? `<div class="mute small">προσφορά ${money(f.offer)} · μένουν ${money(f.offer - c.total)}</div>` : ''}</div></div>`;
 }
 function studyInfoSec(p) {
   const c = p.client, f = finance(p), actions = clientActions(p);
@@ -1038,7 +1069,7 @@ function plantsSec(p) {
   const qty = p.plants.reduce((s, x) => s + num(x.qty), 0);
   return `<div class="stats"><div class="stat"><div class="n">${qty}</div><div class="l">Φυτά (${p.plants.length} είδη)</div></div></div>
     <div class="btns"><button class="btn sm" data-a="addPlant">＋ Φυτό</button><button class="btn alt sm" data-a="fromLib">🌱 Από φυτολόγιο</button>
-    <button class="btn alt sm" data-a="importCsv" data-to="proj">⬆ CSV</button><button class="btn alt sm" data-a="exportCsv" data-to="proj">⬇ CSV</button></div>
+    <button class="btn alt sm" data-a="importCsv" data-to="proj">⬆ Excel / CSV</button><button class="btn alt sm" data-a="exportCsv" data-to="proj">⬇ CSV</button></div>
     ${list.map(x => `<div class="item plant" data-a="editPlant" data-id="${x.id}">
       <div class="code">${esc(x.code || '·')}</div>
       <div><div class="lat">${esc(x.latin || '')}</div><div class="mute small">${esc([x.greek, x.size, x.height && 'Υ ' + x.height, x.width && 'Π ' + x.width].filter(Boolean).join(' · '))}</div></div>
@@ -1747,15 +1778,114 @@ function mapHeader(h) {
   }
   return map;
 }
-function csvToPlants(text) {
-  const rows = parseCSV(text); if (rows.length < 2) return [];
-  const map = mapHeader(rows[0]);
-  if (map.latin == null && map.greek == null) throw new Error('Δεν βρέθηκε στήλη με όνομα φυτού (π.χ. «Λατινικό» ή «Όνομα»).');
-  return rows.slice(1).map(r => {
+function csvToPlants(text) { return rowsToPlants(parseCSV(text)); }
+// Η γραμμή με τις επικεφαλίδες μπορεί να μην είναι η πρώτη (π.χ. τίτλος «ΦΥΤΑ ΜΑΝΙΚΑ» από πάνω).
+function rowsToPlants(rows) {
+  let h = -1, map = null;
+  for (let i = 0; i < Math.min(rows.length, 15); i++) { const m = mapHeader(rows[i].map(x => String(x ?? ''))); if (m.latin != null || m.greek != null) { h = i; map = m; break; } }
+  if (h < 0) throw new Error('Δεν βρέθηκε στήλη με όνομα φυτού (π.χ. «Λατινικό» ή «Όνομα»).');
+  return rows.slice(h + 1).map(r => {
     const o = { id: uid() };
-    for (const [k, i] of Object.entries(map)) { const v = (r[i] || '').trim(); if (v) o[k] = v; }
+    for (const [k, i] of Object.entries(map)) { const v = String(r[i] ?? '').trim(); if (v) o[k] = v; }
     return o;
   }).filter(o => o.latin || o.greek);
+}
+function decodeBytes(bytes) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, ''); }
+  catch (e) { return new TextDecoder('windows-1253').decode(bytes); }
+}
+// Ελάχιστος αναγνώστης .xlsx (zip + XML), χωρίς βιβλιοθήκες.
+async function unzip(bytes, want) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), dec = new TextDecoder();
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('Το αρχείο δεν είναι κανονικό Excel (.xlsx).');
+  const n = dv.getUint16(eocd + 10, true); let off = dv.getUint32(eocd + 16, true);
+  const out = {};
+  for (let k = 0; k < n && dv.getUint32(off, true) === 0x02014b50; k++) {
+    const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true);
+    const nl = dv.getUint16(off + 28, true), el = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true), lho = dv.getUint32(off + 42, true);
+    const name = dec.decode(bytes.subarray(off + 46, off + 46 + nl));
+    off += 46 + nl + el + cl;
+    if (!want(name)) continue;
+    const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true), data = bytes.subarray(start, start + csize);
+    out[name] = method === 0 ? data : new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  }
+  return out;
+}
+async function xlsxSheets(bytes) {
+  const z = await unzip(bytes, n => /^xl\/(sharedStrings\.xml|workbook\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/.test(n));
+  const dec = new TextDecoder(), xml = n => z[n] ? new DOMParser().parseFromString(dec.decode(z[n]), 'application/xml') : null;
+  const ss = xml('xl/sharedStrings.xml');
+  const strings = ss ? [...ss.getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
+  const wb = xml('xl/workbook.xml'), rels = xml('xl/_rels/workbook.xml.rels'), relMap = {};
+  if (rels) for (const r of rels.getElementsByTagName('Relationship')) relMap[r.getAttribute('Id')] = r.getAttribute('Target');
+  let list = [];
+  if (wb) for (const sh of wb.getElementsByTagName('sheet')) {
+    const t = relMap[sh.getAttribute('r:id')]; if (t) list.push({ name: sh.getAttribute('name'), file: t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^xl\//, '') });
+  }
+  if (!list.length) list = Object.keys(z).filter(f => f.startsWith('xl/worksheets/')).sort().map(f => ({ name: f, file: f }));
+  return list.filter(x => z[x.file]).map(x => ({ name: x.name, rows: sheetRows(xml(x.file), strings) }));
+}
+function sheetRows(doc, strings) {
+  const col = ref => { let n = 0; for (const ch of ref.replace(/[0-9]/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const rows = [];
+  for (const r of doc.getElementsByTagName('row')) {
+    const row = [];
+    for (const c of r.getElementsByTagName('c')) {
+      const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+      let val = t === 's' ? strings[+(v ? v.textContent : -1)] ?? '' : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map(x => x.textContent).join('') : v ? v.textContent : '';
+      if (/^-?\d+\.\d{6,}$/.test(val)) val = String(+(+val).toFixed(4));   // 0.30000000000000004 → 0.3
+      row[c.getAttribute('r') ? col(c.getAttribute('r')) : row.length] = val;
+    }
+    rows.push(Array.from(row, x => x ?? ''));
+  }
+  return rows.filter(r => r.some(x => String(x).trim()));
+}
+async function plantsFromBytes(name, bytes) {
+  const n = (name || '').toLowerCase();
+  if (n.endsWith('.xls') || n.endsWith('.ods') || (bytes[0] === 0xD0 && bytes[1] === 0xCF))
+    throw new Error('Αυτή η μορφή (.xls / .ods) δεν διαβάζεται. Άνοιξέ το στο Excel και κάνε «Αποθήκευση ως» .xlsx ή CSV.');
+  if (n.endsWith('.xlsx') || (bytes[0] === 0x50 && bytes[1] === 0x4B)) {
+    let err = null;
+    for (const sh of await xlsxSheets(bytes)) { try { const l = rowsToPlants(sh.rows); if (l.length) return l; } catch (e) { err = e; } }
+    if (err) throw err; return [];
+  }
+  return rowsToPlants(parseCSV(decodeBytes(bytes)));
+}
+// Φυτά στο έργο (ή στο φυτολόγιο). Ίδιο λατινικό ή κωδικός → ενημέρωση, αλλιώς νέο.
+function importPlants(list, p) {
+  const target = p ? p.plants : db.library; let added = 0, updated = 0;
+  for (const o of list) {
+    const old = target.find(x => (o.code && x.code === o.code) || (o.latin && x.latin && x.latin.toLowerCase() === o.latin.toLowerCase()));
+    if (old) { Object.assign(old, { ...o, id: old.id }); updated++; } else { target.push(o); added++; }
+    if (p && o.latin && !db.library.some(x => x.latin === o.latin)) { const { qty, ...l } = o; db.library.push({ ...l, id: uid() }); }
+  }
+  return { added, updated };
+}
+// Αρχείο από «Κοινοποίηση» ή «Άνοιγμα με».
+async function sharedFile(f) {
+  if (!f.data) { alert(`Το «${f.name || 'αρχείο'}» δεν το διαβάζω. Δέχομαι λίστες φυτών σε Excel (.xlsx) ή CSV, φωτογραφίες και κείμενα.`); return; }
+  const bytes = Uint8Array.from(atob(f.data), c => c.charCodeAt(0));
+  let list;
+  try { list = await plantsFromBytes(f.name, bytes); } catch (e) { alert(`«${f.name}»: ${e.message}`); return; }
+  if (!list.length) { alert(`Δεν βρέθηκαν φυτά στο «${f.name}».`); return; }
+  const gardens = db.projects.filter(p => !p.archived && p.kind !== 'pot' && p.kind !== 'study');
+  const LIB = '📚 Φυτολόγιο (γενική λίστα)', names = [...gardens.map(p => p.name), LIB];
+  const v = cur(), curP = v.view === 'project' ? proj(v.id) : null, fn = plain(f.name || '');
+  const guess = (gardens.includes(curP) && curP) || gardens.find(p => p.client.surname && fn.includes(plain(p.client.surname))) || gardens[0];
+  const qty = list.reduce((s, x) => s + num(x.qty), 0);
+  form({ title: '🌱 Φυτά από αρχείο', saveLabel: 'Εισαγωγή',
+    fields: [{ k: 'to', label: 'Σε ποιο έργο', type: 'select', options: names }], value: { to: guess ? guess.name : LIB },
+    top: `<div class="card"><div>Βρέθηκαν <b>${list.length}</b> φυτά${qty ? ` (${fmtN(qty, 0)} τεμάχια)` : ''} στο «${esc(f.name || '')}»:</div>
+      <div class="mute small lat" style="margin-top:4px">${esc(list.slice(0, 6).map(x => x.latin || x.greek).join(', '))}${list.length > 6 ? '…' : ''}</div></div>`,
+    onSave: d => {
+      const p = d.to === LIB ? null : gardens[names.indexOf(d.to)];
+      const r = importPlants(list, p); save(); closeSheet();
+      if (p) go({ view: 'project', id: p.id, sec: 'plants' }); else replace({ view: 'home', tab: 'library' });
+      setTimeout(() => alert(`Εισαγωγή στο «${p ? p.name : 'Φυτολόγιο'}»: ${r.added} νέα, ${r.updated} ενημερώθηκαν.`), 300);
+      return false;
+    } });
 }
 function toCSV(rows, cols) {
   const q = v => { const s = String(v ?? ''); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -2229,6 +2359,7 @@ function commForm(p, item, extraFields = [], preset = {}) {
 /* ---------- text and screenshots shared from other apps ---------- */
 window.onShared = async function (sh) {
   if (!sh) return;
+  if ((sh.files || []).length) { for (const f of sh.files) await sharedFile(f); return; }
   const text = sh.text || '';
   if (MAPS_RE.test(text) && !(sh.images || []).length) return mapsToProject(text);
   const active = db.projects.filter(p => !p.archived);
@@ -2310,7 +2441,7 @@ async function backup(withPhotos) {
   saveFile(`erga_kipou_${today()}${withPhotos ? '_full' : ''}.json`, 'application/json', JSON.stringify(out));
 }
 async function restore() {
-  const [file] = await pickFiles({ accept: 'application/json,.json,text/plain' });
+  const [file] = await pickFiles({ accept: 'application/json,.json,text/plain,application/octet-stream' });
   if (!file) return;
   let b;
   try { b = JSON.parse(await readText(file)); } catch (e) { alert('Το αρχείο δεν είναι αντίγραφο της εφαρμογής.'); return; }
@@ -2471,17 +2602,11 @@ function act(a, ds = {}) {
       break;
     }
     case 'importCsv': (async () => {
-      const [f] = await pickFiles({ accept: '.csv,.tsv,.txt,text/csv,text/comma-separated-values,text/plain,text/*' }); if (!f) return;
+      const [f] = await pickFiles({ accept: '.csv,.tsv,.txt,.xlsx,text/csv,text/comma-separated-values,text/plain,text/*,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/octet-stream' }); if (!f) return;
       let list;
-      try { list = csvToPlants(await readText(f)); } catch (err) { alert(err.message); return; }
+      try { list = await plantsFromBytes(f.name, new Uint8Array(await f.arrayBuffer())); } catch (err) { alert(err.message); return; }
       if (!list.length) { alert('Δεν βρέθηκαν φυτά στο αρχείο.'); return; }
-      const target = ds.to === 'lib' ? db.library : p.plants;
-      let added = 0, updated = 0;
-      for (const o of list) {
-        const old = target.find(x => (o.code && x.code === o.code) || (o.latin && x.latin && x.latin.toLowerCase() === o.latin.toLowerCase()));
-        if (old) { Object.assign(old, { ...o, id: old.id }); updated++; } else { target.push(o); added++; }
-        if (ds.to !== 'lib' && o.latin && !db.library.some(x => x.latin === o.latin)) { const { qty, ...l } = o; db.library.push({ ...l, id: uid() }); }
-      }
+      const { added, updated } = importPlants(list, ds.to === 'lib' ? null : p);
       if (p) touch(p); else { save(); render(); }
       alert(`Εισαγωγή: ${added} νέα, ${updated} ενημερώθηκαν.`);
     })(); break;
