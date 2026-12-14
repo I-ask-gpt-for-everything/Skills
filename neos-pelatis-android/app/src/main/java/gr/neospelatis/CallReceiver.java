@@ -1,0 +1,219 @@
+package gr.neospelatis;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.PixelFormat;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.CallLog;
+import android.provider.ContactsContract;
+import android.provider.Settings;
+import android.telephony.TelephonyManager;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.TextView;
+
+/**
+ * Watches the phone state. When a call that was actually connected ends and the
+ * number is not in the contacts, it opens the voice-note screen.
+ */
+public class CallReceiver extends BroadcastReceiver {
+    static final String STATE_PREFS = "callstate";
+    static final String SETTINGS = "settings";
+    static final String CHANNEL = "calls";
+    static final int NOTIF_ID = 1;
+
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (!TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(intent.getAction())) return;
+        String state = intent.getStringExtra(TelephonyManager.EXTRA_STATE);
+        if (state == null) return;
+        @SuppressWarnings("deprecation")
+        String num = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER);
+        boolean hasNum = num != null && !num.isEmpty();
+
+        SharedPreferences sp = ctx.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
+        String last = sp.getString("state", TelephonyManager.EXTRA_STATE_IDLE);
+        SharedPreferences.Editor e = sp.edit();
+
+        // Android sends every change twice (with and without the number): only the first counts.
+        if (state.equals(last)) {
+            if (hasNum) e.putString("num", num).commit();
+            return;
+        }
+        e.putString("state", state);
+        long now = System.currentTimeMillis();
+
+        if (TelephonyManager.EXTRA_STATE_RINGING.equals(state)) {
+            e.putBoolean("incoming", true).putBoolean("connected", false).putLong("started", now);
+            e.putString("num", hasNum ? num : "");
+        } else if (TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state)) {
+            if (TelephonyManager.EXTRA_STATE_IDLE.equals(last)) {
+                e.putBoolean("incoming", false).putLong("started", now);
+                e.putString("num", hasNum ? num : "");
+            } else if (hasNum) {
+                e.putString("num", num);
+            }
+            e.putBoolean("connected", true);
+        } else { // IDLE: the call is over
+            boolean connected = sp.getBoolean("connected", false);
+            boolean incoming = sp.getBoolean("incoming", false);
+            String stored = sp.getString("num", "");
+            long started = sp.getLong("started", now);
+            e.putBoolean("connected", false).commit();
+            if (connected) onCallEnded(ctx, incoming, stored, started);
+            return;
+        }
+        e.commit();
+    }
+
+    private void onCallEnded(Context ctx, boolean incoming, String storedNum, long started) {
+        SharedPreferences settings = ctx.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE);
+        if (!settings.getBoolean("enabled", true)) return;
+        if (!incoming && !settings.getBoolean("outgoing", false)) return;
+
+        final PendingResult pr = goAsync();
+        final Context app = ctx.getApplicationContext();
+        new Thread(() -> {
+            String number = storedNum;
+            try {
+                String fromLog = null;
+                // The call log entry is written a moment after the call ends.
+                for (int i = 0; i < 4 && fromLog == null; i++) {
+                    Thread.sleep(800);
+                    fromLog = lastCallNumber(app, started);
+                }
+                if (fromLog != null) number = fromLog;
+                if (number == null) number = "";
+                if (!number.isEmpty() && isContact(app, number)) {
+                    pr.finish();
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            final String n = number;
+            new Handler(Looper.getMainLooper()).post(() -> launch(app, n, incoming ? "in" : "out", pr));
+        }).start();
+    }
+
+    /** Number of the most recent call-log entry, if it belongs to the call that just ended. */
+    static String lastCallNumber(Context ctx, long started) {
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return null;
+        try (Cursor c = ctx.getContentResolver().query(CallLog.Calls.CONTENT_URI,
+                new String[]{CallLog.Calls.NUMBER, CallLog.Calls.DATE},
+                null, null, CallLog.Calls.DATE + " DESC")) {
+            if (c != null && c.moveToFirst()) {
+                long date = c.getLong(1);
+                if (date >= started - 10_000) {
+                    String num = c.getString(0);
+                    return num == null ? "" : num;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    static boolean isContact(Context ctx, String number) {
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return false;
+        Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number));
+        try (Cursor c = ctx.getContentResolver().query(uri,
+                new String[]{ContactsContract.PhoneLookup._ID}, null, null, null)) {
+            return c != null && c.moveToFirst();
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static void launch(Context ctx, String number, String type, PendingResult pr) {
+        Intent a = new Intent(ctx, VoiceNoteActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(VoiceNoteActivity.EXTRA_NUMBER, number)
+                .putExtra(VoiceNoteActivity.EXTRA_TYPE, type);
+
+        Handler h = new Handler(Looper.getMainLooper());
+        if (Settings.canDrawOverlays(ctx)) {
+            // Android 15 lets an app open a screen from the background only while one of its
+            // overlay windows is visible: show a short banner, open the screen, remove the banner.
+            View banner = showBanner(ctx);
+            try {
+                ctx.startActivity(a);
+            } catch (Exception ignored) {
+                notifyFallback(ctx, a);
+            }
+            h.postDelayed(() -> {
+                removeBanner(ctx, banner);
+                pr.finish();
+            }, 2500);
+        } else {
+            try {
+                ctx.startActivity(a);
+            } catch (Exception ignored) {
+            }
+            notifyFallback(ctx, a);
+            pr.finish();
+        }
+    }
+
+    private static View showBanner(Context ctx) {
+        try {
+            WindowManager wm = ctx.getSystemService(WindowManager.class);
+            TextView tv = new TextView(ctx);
+            tv.setText("📞 Σημείωση κλήσης…");
+            tv.setTextSize(18);
+            tv.setTextColor(0xFFFFFFFF);
+            tv.setBackgroundColor(0xEE1B5E20);
+            int pad = (int) (12 * ctx.getResources().getDisplayMetrics().density);
+            tv.setPadding(pad * 2, pad, pad * 2, pad);
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            lp.y = pad * 6;
+            wm.addView(tv, lp);
+            return tv;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static void removeBanner(Context ctx, View v) {
+        if (v == null) return;
+        try {
+            ctx.getSystemService(WindowManager.class).removeView(v);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** If the screen could not be opened, at least leave a notification to tap. */
+    static void notifyFallback(Context ctx, Intent a) {
+        try {
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Κλήσεις", NotificationManager.IMPORTANCE_HIGH));
+            PendingIntent pi = PendingIntent.getActivity(ctx, 0, a,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new Notification.Builder(ctx, CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_menu_call)
+                    .setContentTitle("Νέος πελάτης;")
+                    .setContentText("Πάτα για σημείωση της κλήσης")
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .build();
+            nm.notify(NOTIF_ID, n);
+        } catch (Exception ignored) {
+        }
+    }
+}
