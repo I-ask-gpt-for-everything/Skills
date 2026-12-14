@@ -1,20 +1,16 @@
 package gr.neospelatis;
 
-import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.ContactsContract;
-import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -24,181 +20,85 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** Setup checklist, settings, and the list of prospective clients. */
+/** The list of prospective clients. Settings live behind the ⚙ button. */
 public class MainActivity extends Activity {
-    private static final int REQ_PERMS = 1;
-
-    private LinearLayout setupBox;
+    private LinearLayout warnBox;
     private LinearLayout listBox;
     private EditText search;
-    private float d;
-    private int asked = 0;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        d = getResources().getDisplayMetrics().density;
-        int pad = dp(16);
+        LinearLayout root = Ui.page(this);
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
-        scroll.addView(root);
-        scroll.setOnApplyWindowInsetsListener((v, ins) -> {
-            v.setPadding(0, ins.getSystemWindowInsetTop(), 0, ins.getSystemWindowInsetBottom());
-            return ins.consumeSystemWindowInsets();
-        });
-
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
         title.setText("Νέος Πελάτης");
-        title.setTextSize(28);
+        title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(0xFF1B5E20);
-        root.addView(title);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button share = Ui.button(this, "📤", 0xFF1565C0);
+        share.setOnClickListener(v -> shareAll());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 56), -2);
+        slp.rightMargin = Ui.dp(this, 8);
+        top.addView(share, slp);
+        Button gear = Ui.button(this, "⚙", 0xFF616161);
+        gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        top.addView(gear, new LinearLayout.LayoutParams(Ui.dp(this, 56), -2));
+        root.addView(top);
 
-        setupBox = new LinearLayout(this);
-        setupBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(setupBox);
+        warnBox = new LinearLayout(this);
+        warnBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(warnBox);
 
-        SharedPreferences settings = getSharedPreferences(CallReceiver.SETTINGS, MODE_PRIVATE);
-        root.addView(toggle("Αυτόματα μετά από κλήση με άγνωστο αριθμό", "enabled", true, settings));
-        root.addView(toggle("Και όταν καλώ εγώ άγνωστο αριθμό", "outgoing", false, settings));
-        root.addView(toggle("Δυνατή φωνή (ανεβάζει την ένταση όσο ρωτάει)", "loud", true, settings));
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        Button test = button("🎤 Νέα σημείωση", 0xFF2E7D32);
-        test.setOnClickListener(v -> startActivity(new Intent(this, VoiceNoteActivity.class)
+        Button add = Ui.button(this, "🎤 Νέα σημείωση", 0xFF2E7D32);
+        add.setTextSize(18);
+        add.setOnClickListener(v -> startActivity(new Intent(this, VoiceNoteActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(VoiceNoteActivity.EXTRA_TYPE, "manual")));
-        Button share = button("📤 Αποστολή λίστας", 0xFF1565C0);
-        share.setOnClickListener(v -> shareAll());
-        LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, dp(56), 1);
-        a1.rightMargin = dp(8);
-        actions.addView(test, a1);
-        actions.addView(share, new LinearLayout.LayoutParams(0, dp(56), 1));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
-        alp.topMargin = dp(12);
-        alp.bottomMargin = dp(12);
-        root.addView(actions, alp);
+        alp.topMargin = Ui.dp(this, 12);
+        root.addView(add, alp);
 
         search = new EditText(this);
-        search.setHint("🔍 Αναζήτηση (όνομα, τηλέφωνο, περιοχή)");
+        search.setHint("🔍 Αναζήτηση");
         search.setSingleLine(true);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(Editable s) { refreshList(); }
         });
-        root.addView(search);
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, -2);
+        qlp.topMargin = Ui.dp(this, 8);
+        root.addView(search, qlp);
 
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox);
-
-        setContentView(scroll);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refreshSetup();
+        warnBox.removeAllViews();
+        if (!SettingsActivity.ready(this)) {
+            TextView w = Ui.card(this, "⚠ Λείπει μια ρύθμιση — πάτα εδώ", 0xFFFFF3E0);
+            w.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+            warnBox.addView(w);
+        }
         refreshList();
-    }
-
-    // ---------------------------------------------------------------- setup
-
-    private String[] runtimePerms() {
-        List<String> l = new ArrayList<>();
-        l.add(Manifest.permission.READ_PHONE_STATE);
-        l.add(Manifest.permission.READ_CALL_LOG);
-        l.add(Manifest.permission.READ_CONTACTS);
-        l.add(Manifest.permission.RECORD_AUDIO);
-        if (Build.VERSION.SDK_INT >= 33) l.add(Manifest.permission.POST_NOTIFICATIONS);
-        return l.toArray(new String[0]);
-    }
-
-    private String permLabel(String p) {
-        switch (p) {
-            case Manifest.permission.READ_PHONE_STATE: return "Κατάσταση κλήσης";
-            case Manifest.permission.READ_CALL_LOG: return "Αρχείο κλήσεων (για τον αριθμό)";
-            case Manifest.permission.READ_CONTACTS: return "Επαφές (για να μη ρωτάει για γνωστούς)";
-            case Manifest.permission.RECORD_AUDIO: return "Μικρόφωνο";
-            default: return "Ειδοποιήσεις";
-        }
-    }
-
-    private void refreshSetup() {
-        setupBox.removeAllViews();
-        List<String> missing = new ArrayList<>();
-        for (String p : runtimePerms()) {
-            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
-        }
-        boolean overlay = Settings.canDrawOverlays(this);
-
-        if (missing.isEmpty() && overlay) {
-            setupBox.addView(card("✅ Όλα έτοιμα. Μετά από κάθε κλήση με άγνωστο αριθμό θα σε ρωτάει όνομα, διεύθυνση και σημείωση.", 0xFFE8F5E9));
-            return;
-        }
-
-        StringBuilder sb = new StringBuilder("⚠ Ρύθμιση (μία φορά, χωρίς γάντια):\n");
-        for (String p : runtimePerms()) {
-            boolean ok = !missing.contains(p);
-            sb.append(ok ? "✅ " : "❌ ").append(permLabel(p)).append('\n');
-        }
-        sb.append(overlay ? "✅ " : "❌ ").append("Εμφάνιση πάνω από άλλες εφαρμογές");
-        setupBox.addView(card(sb.toString(), 0xFFFFF3E0));
-
-        Button fix = button(missing.isEmpty() ? "Άνοιγμα: εμφάνιση πάνω από εφαρμογές" : "Δώσε τις άδειες", 0xFFE65100);
-        fix.setOnClickListener(v -> {
-            if (!missing.isEmpty()) {
-                if (asked >= 2) {
-                    openAppDetails();
-                } else {
-                    asked++;
-                    requestPermissions(missing.toArray(new String[0]), REQ_PERMS);
-                }
-            } else {
-                try {
-                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:" + getPackageName())));
-                } catch (ActivityNotFoundException ex) {
-                    openAppDetails();
-                }
-            }
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(56));
-        lp.topMargin = dp(8);
-        setupBox.addView(fix, lp);
-
-        TextView hint = new TextView(this);
-        hint.setText("Αν κάποια άδεια είναι γκρι ή γράφει «περιορισμένη ρύθμιση»: Ρυθμίσεις → Εφαρμογές → Νέος Πελάτης → ⋮ (πάνω δεξιά) → «Να επιτρέπονται οι περιορισμένες ρυθμίσεις», και ξαναπάτα το κουμπί.");
-        hint.setTextSize(14);
-        hint.setTextColor(0xFF6D4C41);
-        hint.setPadding(0, dp(6), 0, dp(6));
-        setupBox.addView(hint);
-    }
-
-    private void openAppDetails() {
-        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName())));
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
-        super.onRequestPermissionsResult(code, perms, results);
-        refreshSetup();
     }
 
     // ---------------------------------------------------------------- list
@@ -224,7 +124,7 @@ public class MainActivity extends Activity {
             t.setText(all.isEmpty() ? "Δεν υπάρχουν ακόμα σημειώσεις." : "Δεν βρέθηκε τίποτα.");
             t.setTextSize(16);
             t.setTextColor(0xFF888888);
-            t.setPadding(0, dp(24), 0, 0);
+            t.setPadding(0, Ui.dp(this, 24), 0, 0);
             t.setGravity(Gravity.CENTER);
             listBox.addView(t);
         }
@@ -233,11 +133,11 @@ public class MainActivity extends Activity {
     private View noteCard(Note n) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(14), dp(12), dp(14), dp(10));
+        c.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 10));
         GradientDrawable g = new GradientDrawable();
         g.setColor(0xFFF5F5F5);
-        g.setCornerRadius(dp(12));
-        g.setStroke(dp(1), 0xFFDDDDDD);
+        g.setCornerRadius(Ui.dp(this, 12));
+        g.setStroke(Ui.dp(this, 1), 0xFFDDDDDD);
         c.setBackground(g);
 
         TextView name = new TextView(this);
@@ -247,46 +147,120 @@ public class MainActivity extends Activity {
         name.setTextColor(0xFF212121);
         c.addView(name);
 
+        if (n.apptStart != 0) {
+            boolean upcoming = n.apptStart > System.currentTimeMillis();
+            TextView a = new TextView(this);
+            a.setText("📅 " + DateParser.format(n.apptStart));
+            a.setTextSize(17);
+            a.setTypeface(upcoming ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            a.setTextColor(upcoming ? 0xFF1565C0 : 0xFF9E9E9E);
+            c.addView(a);
+        }
+
         StringBuilder sb = new StringBuilder();
         if (!n.number.isEmpty()) sb.append("📞 ").append(n.number).append('\n');
         if (!n.address.isEmpty()) sb.append("📍 ").append(n.address).append('\n');
         if (!n.note.isEmpty()) sb.append("📝 ").append(n.note).append('\n');
-        String when = new SimpleDateFormat("EEE dd/MM/yyyy HH:mm", new Locale("el", "GR")).format(new Date(n.created));
-        String kind = "in".equals(n.type) ? "εισερχόμενη" : "out".equals(n.type) ? "εξερχόμενη" : "χειροκίνητη";
-        sb.append(when).append(" · ").append(kind);
+        sb.append(new SimpleDateFormat("EEE dd/MM HH:mm", new Locale("el", "GR")).format(new Date(n.created)));
         TextView body = new TextView(this);
         body.setText(sb.toString());
         body.setTextSize(16);
         body.setTextColor(0xFF424242);
-        body.setTextIsSelectable(true);
         c.addView(body);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(8), 0, 0);
-        addSmall(row, "Κλήση", 0xFF2E7D32, v -> {
+        row.setPadding(0, Ui.dp(this, 8), 0, 0);
+        icon(row, "📞", 0xFF2E7D32, v -> {
             if (!n.number.isEmpty()) startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(n.number))));
         });
-        addSmall(row, "Χάρτης", 0xFF1565C0, v -> openMap(n));
-        addSmall(row, "Επαφή", 0xFF6A1B9A, v -> addContact(n));
-        addSmall(row, "✎", 0xFF616161, v -> edit(n));
-        addSmall(row, "🗑", 0xFFB71C1C, v -> confirmDelete(n));
+        icon(row, "🗺", 0xFF1565C0, v -> openMap(n));
+        icon(row, "📅", 0xFFEF6C00, v -> appointment(n));
+        icon(row, "👤", 0xFF6A1B9A, v -> addContact(n));
+        icon(row, "✎", 0xFF616161, v -> edit(n));
+        icon(row, "🗑", 0xFFB71C1C, v -> confirmDelete(n));
         c.addView(row);
 
         LinearLayout wrap = new LinearLayout(this);
-        wrap.setPadding(0, dp(10), 0, 0);
+        wrap.setPadding(0, Ui.dp(this, 10), 0, 0);
         wrap.addView(c, new LinearLayout.LayoutParams(-1, -2));
         return wrap;
     }
 
-    private void addSmall(LinearLayout row, String text, int color, View.OnClickListener l) {
-        Button b = button(text, color);
-        b.setTextSize(14);
+    private void icon(LinearLayout row, String text, int color, View.OnClickListener l) {
+        Button b = Ui.button(this, text, color);
+        b.setTextSize(18);
         b.setPadding(0, 0, 0, 0);
+        b.setMinimumWidth(0);
+        b.setMinWidth(0);
         b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), text.length() <= 2 ? 0.6f : 1f);
-        lp.rightMargin = dp(4);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.rightMargin = Ui.dp(this, 4);
         row.addView(b, lp);
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    private void appointment(Note n) {
+        if (n.apptStart == 0) {
+            pickAppointment(n);
+            return;
+        }
+        String[] opts = n.apptEventId != 0
+                ? new String[]{"Άνοιγμα στο ημερολόγιο", "Αλλαγή ημέρας/ώρας", "Διαγραφή ραντεβού"}
+                : new String[]{"Βάλε το στο ημερολόγιο", "Αλλαγή ημέρας/ώρας", "Διαγραφή ραντεβού"};
+        new AlertDialog.Builder(this).setTitle("📅 " + DateParser.format(n.apptStart))
+                .setItems(opts, (d, w) -> {
+                    if (w == 0) {
+                        if (n.apptEventId != 0) {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, CalendarHelper.eventUri(n.apptEventId)));
+                            } catch (ActivityNotFoundException ex) {
+                                Toast.makeText(this, "Δεν βρέθηκε εφαρμογή ημερολογίου", Toast.LENGTH_SHORT).show();
+                            }
+                        } else {
+                            storeAppointment(n, n.apptStart);
+                        }
+                    } else if (w == 1) {
+                        pickAppointment(n);
+                    } else {
+                        CalendarHelper.delete(this, n.apptEventId);
+                        n.apptEventId = 0;
+                        n.apptStart = 0;
+                        NoteStore.put(this, n);
+                        refreshList();
+                    }
+                }).show();
+    }
+
+    private void pickAppointment(Note n) {
+        Calendar c = Calendar.getInstance();
+        if (n.apptStart > System.currentTimeMillis()) c.setTimeInMillis(n.apptStart);
+        else {
+            c.add(Calendar.DAY_OF_YEAR, 1);
+            c.set(Calendar.HOUR_OF_DAY, 9);
+            c.set(Calendar.MINUTE, 0);
+        }
+        new DatePickerDialog(this, (dp, y, m, d) -> {
+            c.set(y, m, d);
+            new TimePickerDialog(this, (tp, h, mi) -> {
+                c.set(Calendar.HOUR_OF_DAY, h);
+                c.set(Calendar.MINUTE, mi);
+                c.set(Calendar.SECOND, 0);
+                c.set(Calendar.MILLISECOND, 0);
+                storeAppointment(n, c.getTimeInMillis());
+            }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), true).show();
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    private void storeAppointment(Note n, long start) {
+        n.apptStart = start;
+        long id = CalendarHelper.save(this, n);
+        if (id != 0) n.apptEventId = id;
+        NoteStore.put(this, n);
+        Toast.makeText(this, id != 0 ? "Μπήκε στο ημερολόγιο" : "Δεν μπήκε στο ημερολόγιο — δες τις ρυθμίσεις ⚙",
+                Toast.LENGTH_LONG).show();
+        refreshList();
     }
 
     private void openMap(Note n) {
@@ -319,7 +293,7 @@ public class MainActivity extends Activity {
     private void edit(Note n) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
         EditText phone = field(box, "Τηλέφωνο", n.number, InputType.TYPE_CLASS_PHONE);
         EditText name = field(box, "Όνομα", n.name, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         EditText addr = field(box, "Διεύθυνση", n.address, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
@@ -334,6 +308,7 @@ public class MainActivity extends Activity {
                     n.name = name.getText().toString().trim();
                     n.address = addr.getText().toString().trim();
                     n.note = note.getText().toString().trim();
+                    if (n.apptEventId != 0) CalendarHelper.save(this, n); // keep the calendar entry in step
                     NoteStore.put(this, n);
                     refreshList();
                 })
@@ -354,9 +329,12 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDelete(Note n) {
+        String msg = "Διαγραφή: " + (n.name.isEmpty() ? n.number : n.name) + ";";
+        if (n.apptEventId != 0) msg += "\n(σβήνεται και το ραντεβού από το ημερολόγιο)";
         new AlertDialog.Builder(this)
-                .setMessage("Διαγραφή: " + (n.name.isEmpty() ? n.number : n.name) + ";")
+                .setMessage(msg)
                 .setPositiveButton("Διαγραφή", (dlg, w) -> {
+                    CalendarHelper.delete(this, n.apptEventId);
                     NoteStore.delete(this, n.id);
                     refreshList();
                 })
@@ -377,6 +355,7 @@ public class MainActivity extends Activity {
             if (!n.name.isEmpty()) sb.append(n.name).append('\n');
             if (!n.number.isEmpty()) sb.append("Τηλ: ").append(n.number).append('\n');
             if (!n.address.isEmpty()) sb.append("Διεύθυνση: ").append(n.address).append('\n');
+            if (n.apptStart != 0) sb.append("Ραντεβού: ").append(DateParser.format(n.apptStart)).append('\n');
             if (!n.note.isEmpty()) sb.append("Σημείωση: ").append(n.note).append('\n');
             sb.append('\n');
         }
@@ -385,50 +364,5 @@ public class MainActivity extends Activity {
         i.putExtra(Intent.EXTRA_SUBJECT, "Υποψήφιοι πελάτες");
         i.putExtra(Intent.EXTRA_TEXT, sb.toString());
         startActivity(Intent.createChooser(i, "Αποστολή λίστας"));
-    }
-
-    // ---------------------------------------------------------------- helpers
-
-    private Switch toggle(String label, String key, boolean def, SharedPreferences sp) {
-        Switch s = new Switch(this);
-        s.setText(label);
-        s.setTextSize(16);
-        s.setChecked(sp.getBoolean(key, def));
-        s.setPadding(0, dp(10), 0, dp(10));
-        s.setOnCheckedChangeListener((v, on) -> sp.edit().putBoolean(key, on).apply());
-        return s;
-    }
-
-    private TextView card(String text, int bg) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(16);
-        t.setTextColor(0xFF212121);
-        t.setPadding(dp(14), dp(12), dp(14), dp(12));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(bg);
-        g.setCornerRadius(dp(12));
-        t.setBackground(g);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(12);
-        t.setLayoutParams(lp);
-        return t;
-    }
-
-    private Button button(String text, int color) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setTextColor(Color.WHITE);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(12));
-        b.setBackground(g);
-        return b;
-    }
-
-    private int dp(int v) {
-        return (int) (v * d);
     }
 }

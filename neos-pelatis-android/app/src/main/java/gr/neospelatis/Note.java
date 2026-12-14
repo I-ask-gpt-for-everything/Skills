@@ -14,6 +14,9 @@ public class Note {
     public String type = "manual";
     public long created;
     public long updated;
+    /** Appointment start time (0 = none) and its event in the phone's calendar (0 = none). */
+    public long apptStart;
+    public long apptEventId;
 
     JSONObject toJson() throws JSONException {
         JSONObject o = new JSONObject();
@@ -25,6 +28,8 @@ public class Note {
         o.put("type", type);
         o.put("created", created);
         o.put("updated", updated);
+        o.put("apptStart", apptStart);
+        o.put("apptEventId", apptEventId);
         return o;
     }
 
@@ -38,6 +43,8 @@ public class Note {
         n.type = o.optString("type", "manual");
         n.created = o.optLong("created");
         n.updated = o.optLong("updated", n.created);
+        n.apptStart = o.optLong("apptStart");
+        n.apptEventId = o.optLong("apptEventId");
         return n;
     }
 }

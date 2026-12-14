@@ -47,26 +47,31 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
     static final String EXTRA_NUMBER = "number";
     static final String EXTRA_TYPE = "type";
 
-    private static final int PHONE = 0, NAME = 1, ADDRESS = 2, NOTE = 3;
-    private static final String[] LABELS = {"Τηλέφωνο", "Όνομα", "Διεύθυνση", "Σημείωση"};
-    private static final String[] PROMPTS = {"Τηλέφωνο;", "Όνομα;", "Διεύθυνση;", "Σημείωση;"};
+    private static final int PHONE = 0, NAME = 1, ADDRESS = 2, NOTE = 3, APPT = 4;
+    private static final String[] LABELS = {"Τηλέφωνο", "Όνομα", "Διεύθυνση", "Σημείωση", "Ραντεβού"};
+    private static final String[] PROMPTS = {"Τηλέφωνο;", "Όνομα;", "Διεύθυνση;", "Σημείωση;", "Ραντεβού;"};
 
     private static final Set<String> CANCEL = new HashSet<>(Arrays.asList(
             "ακυρο", "ακυρωση", "ακυρωσε", "ακυρωστε", "ακυρο ακυρο"));
     private static final Set<String> SKIP = new HashSet<>(Arrays.asList(
             "τιποτα", "τιποτε", "παραλειψη", "επομενο", "οχι", "δεν ξερω", "κανενα", "κανεις",
             "τιποτα αλλο", "δεν εχει", "παρε", "παμε"));
+    private static final Set<String> WRONG = new HashSet<>(Arrays.asList(
+            "οχι", "λαθος", "οχι λαθος", "ξανα", "οχι οχι", "αλλαγη"));
     private static final Set<String> DONE = new HashSet<>(Arrays.asList(
             "τελος", "αποθηκευση", "αποθηκευσε", "αποθηκευσε το", "τελειωσαμε"));
 
     private final Handler h = new Handler(Looper.getMainLooper());
-    private final EditText[] fields = new EditText[4];
+    private final EditText[] fields = new EditText[5];
     private final List<Integer> steps = new ArrayList<>();
     private int stepIdx = 0;
     private int retries = 0;
     private boolean finished = false;   // flow over (saved or cancelled)
     private boolean saved = false;
     private boolean voicePaused = false;
+    private boolean confirming = false;     // appointment read back, waiting for "σωστά;"
+    private boolean misunderstood = false;  // last answer was heard but not understood as a date
+    private boolean apptSaved = false, apptFailed = false;
 
     private String number = "";
     private String type = "manual";
@@ -99,6 +104,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
             steps.add(ADDRESS);
         }
         steps.add(NOTE);
+        if (getSharedPreferences(CallReceiver.SETTINGS, MODE_PRIVATE).getBoolean("askAppt", true)) steps.add(APPT);
 
         buildUi();
         raiseVolume();
@@ -166,6 +172,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
             root.addView(lab);
             EditText et = new EditText(this);
             et.setTextSize(24);
+            if (s == APPT) et.setHint("π.χ. αύριο στις 10");
             et.setInputType(s == PHONE ? InputType.TYPE_CLASS_PHONE
                     : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                     | (s == NOTE ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
@@ -263,8 +270,13 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         if (s == NOTE && existing != null && retries == 0) {
             p = (existing.name.isEmpty() ? "Γνωστός αριθμός." : "Ξανά: " + existing.name + ".") + " Σημείωση;";
         }
-        if (retries > 0) p = "Δεν άκουσα. " + p;
-        setMic("🔊 " + LABELS[s] + ";", 0xFF1565C0);
+        if (s == APPT && confirming) {
+            DateParser.Result r = DateParser.parse(text(APPT), java.util.Calendar.getInstance());
+            p = (r == null ? text(APPT) : DateParser.spoken(r.start)) + ". Σωστά;";
+        } else if (retries > 0) {
+            p = (misunderstood ? "Δεν κατάλαβα την ημέρα. " : "Δεν άκουσα. ") + p;
+        }
+        setMic("🔊 " + (s == APPT && confirming ? "Σωστά;" : LABELS[s] + ";"), 0xFF1565C0);
         speak(p, "ask");
     }
 
@@ -302,7 +314,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         ri.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         ri.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         ri.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-        setMic("🎤 ΜΙΛΑ ΤΩΡΑ — " + LABELS[steps.get(stepIdx)], 0xFF2E7D32);
+        setMic("🎤 ΜΙΛΑ ΤΩΡΑ — " + (confirming ? "σωστά;" : LABELS[steps.get(stepIdx)]), 0xFF2E7D32);
         try {
             sr.startListening(ri);
         } catch (Exception ex) {
@@ -321,7 +333,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         @Override
         public void onPartialResults(Bundle r) {
             String t = first(r);
-            if (t != null && !t.isEmpty() && stepIdx < steps.size()) {
+            if (t != null && !t.isEmpty() && stepIdx < steps.size() && !confirming) {
                 fields[steps.get(stepIdx)].setText(t);
             }
         }
@@ -356,6 +368,12 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
 
     private void onHeardNothing() {
         if (finished || voicePaused || stepIdx >= steps.size()) return;
+        if (confirming) { // silence after the read-back counts as "yes"
+            confirming = false;
+            next(text(APPT));
+            return;
+        }
+        misunderstood = false;
         if (retries < 1) {
             retries++;
             fields[steps.get(stepIdx)].setText("");
@@ -372,8 +390,20 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
             cancelFlow();
             return;
         }
+        if (confirming) {
+            confirming = false;
+            if (WRONG.contains(n)) {
+                fields[APPT].setText("");
+                retries = 0;
+                misunderstood = false;
+                runStep();
+            } else {
+                next(text(APPT));
+            }
+            return;
+        }
         if (DONE.contains(n)) {
-            fields[steps.get(stepIdx)].setText("");
+            if (!confirming) fields[steps.get(stepIdx)].setText("");
             finishFlow();
             return;
         }
@@ -388,6 +418,24 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
                 return;
             }
             text = digits;
+        }
+        if (steps.get(stepIdx) == APPT) {
+            DateParser.Result r = DateParser.parse(text, java.util.Calendar.getInstance());
+            if (r == null) {
+                if (retries < 1) {
+                    retries++;
+                    misunderstood = true;
+                    fields[APPT].setText("");
+                    runStep();
+                } else {
+                    next(text); // kept as text in the note
+                }
+                return;
+            }
+            fields[APPT].setText(DateParser.format(r.start));
+            confirming = true;
+            runStep();
+            return;
         }
         next(text);
     }
@@ -413,8 +461,11 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         destroyRecognizer();
         save();
         String name = existing != null ? existing.name : text(NAME);
-        setMic("✅ Αποθηκεύτηκε", 0xFF2E7D32);
-        speak("Αποθηκεύτηκε." + (name.isEmpty() ? "" : " " + name + "."), "bye");
+        setMic(apptFailed ? "✅ Αποθηκεύτηκε — ⚠ το ραντεβού δεν μπήκε στο ημερολόγιο" : "✅ Αποθηκεύτηκε", 0xFF2E7D32);
+        String bye = "Αποθηκεύτηκε." + (name.isEmpty() ? "" : " " + name + ".");
+        if (apptSaved) bye += " Το ραντεβού μπήκε στο ημερολόγιο.";
+        if (apptFailed) bye += " Προσοχή, το ραντεβού δεν μπήκε στο ημερολόγιο.";
+        speak(bye, "bye");
         h.postDelayed(this::finishAndRemoveTask, 6000);
     }
 
@@ -439,22 +490,41 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         if (saved) return;
         saved = true;
         String note = text(NOTE);
+        Note n;
         if (existing != null) {
-            Note n = NoteStore.findByNumber(this, number);
+            n = NoteStore.findByNumber(this, number);
             if (n == null) n = existing;
             if (!note.isEmpty()) {
                 String stamp = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
                 n.note = n.note.isEmpty() ? note : n.note + "\n" + stamp + ": " + note;
             }
-            NoteStore.put(this, n);
-            return;
+        } else {
+            n = new Note();
+            n.number = steps.contains(PHONE) ? text(PHONE) : number;
+            n.name = text(NAME);
+            n.address = text(ADDRESS);
+            n.note = note;
+            n.type = type;
         }
-        Note n = new Note();
-        n.number = steps.contains(PHONE) ? text(PHONE) : number;
-        n.name = text(NAME);
-        n.address = text(ADDRESS);
-        n.note = note;
-        n.type = type;
+
+        String appt = text(APPT);
+        if (!appt.isEmpty()) {
+            DateParser.Result r = DateParser.parse(appt, java.util.Calendar.getInstance());
+            if (r == null) {
+                n.note = (n.note.isEmpty() ? "" : n.note + "\n") + "Ραντεβού: " + appt;
+            } else {
+                // A repeat call before the appointment moves it; after it, a new one is made.
+                if (n.apptStart < System.currentTimeMillis()) n.apptEventId = 0;
+                n.apptStart = r.start;
+                long id = CalendarHelper.save(this, n);
+                if (id != 0) {
+                    n.apptEventId = id;
+                    apptSaved = true;
+                } else {
+                    apptFailed = true;
+                }
+            }
+        }
         NoteStore.put(this, n);
     }
 
