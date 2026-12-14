@@ -46,6 +46,8 @@ import java.util.Set;
 public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitListener {
     static final String EXTRA_NUMBER = "number";
     static final String EXTRA_TYPE = "type";
+    /** Silent form: no speaking, no listening, the user types (for example during the call). */
+    static final String EXTRA_SILENT = "silent";
 
     private static final int PHONE = 0, NAME = 1, ADDRESS = 2, NOTE = 3, APPT = 4;
     private static final String[] LABELS = {"Τηλέφωνο", "Όνομα", "Διεύθυνση", "Σημείωση", "Ραντεβού"};
@@ -75,6 +77,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
 
     private String number = "";
     private String type = "manual";
+    private boolean silent = false;
     private Note existing;
 
     private TextToSpeech tts;
@@ -96,6 +99,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         number = nz(i.getStringExtra(EXTRA_NUMBER));
         type = nz(i.getStringExtra(EXTRA_TYPE));
         if (type.isEmpty()) type = "manual";
+        silent = i.getBooleanExtra(EXTRA_SILENT, false);
         existing = number.isEmpty() ? null : NoteStore.findByNumber(this, number);
 
         if (number.isEmpty()) steps.add(PHONE);
@@ -104,9 +108,18 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
             steps.add(ADDRESS);
         }
         steps.add(NOTE);
-        if (getSharedPreferences(CallReceiver.SETTINGS, MODE_PRIVATE).getBoolean("askAppt", true)) steps.add(APPT);
+        if (silent || getSharedPreferences(CallReceiver.SETTINGS, MODE_PRIVATE).getBoolean("askAppt", true)) steps.add(APPT);
 
         buildUi();
+        if (silent) {
+            voicePaused = true;
+            setMic("✍ Γράψε τα στοιχεία", 0xFF616161);
+            EditText firstField = fields[steps.get(0)];
+            firstField.requestFocus();
+            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            return;
+        }
         raiseVolume();
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -184,11 +197,24 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
             fields[s] = et;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = (int) (8 * d);
-            root.addView(et, lp);
+            if (s == APPT) {
+                // Typed appointment, or picked with the calendar button next to it.
+                LinearLayout ar = new LinearLayout(this);
+                ar.setOrientation(LinearLayout.HORIZONTAL);
+                ar.addView(et, new LinearLayout.LayoutParams(0, -2, 1));
+                Button pick = Ui.button(this, "📅", 0xFFEF6C00);
+                pick.setTextSize(20);
+                pick.setOnClickListener(v -> pickAppointment());
+                ar.addView(pick, new LinearLayout.LayoutParams((int) (64 * d), -2));
+                root.addView(ar, lp);
+            } else {
+                root.addView(et, lp);
+            }
         }
 
         TextView help = new TextView(this);
-        help.setText("Πες «τίποτα» για να το προσπεράσεις, «τέλος» για αποθήκευση, «άκυρο» για ακύρωση.");
+        help.setText(silent ? "Ραντεβού: γράψε π.χ. «αύριο 10:00» ή πάτα 📅."
+                : "Πες «τίποτα» για να το προσπεράσεις, «τέλος» για αποθήκευση, «άκυρο» για ακύρωση.");
         help.setTextSize(15);
         help.setTextColor(0xFF777777);
         root.addView(help);
@@ -201,13 +227,35 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         cancel.setOnClickListener(v -> cancelFlow());
         Button ok = bigButton("ΑΠΟΘΗΚΕΥΣΗ", 0xFF2E7D32);
         ok.setOnClickListener(v -> finishFlow());
-        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, (int) (72 * d), 1);
+        cancel.setMinHeight((int) (64 * d));
+        ok.setMinHeight((int) (64 * d));
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, -2, 1);
         b1.rightMargin = (int) (8 * d);
         row.addView(cancel, b1);
-        row.addView(ok, new LinearLayout.LayoutParams(0, (int) (72 * d), 1.4f));
+        row.addView(ok, new LinearLayout.LayoutParams(0, -2, 1.4f));
         root.addView(row, rlp);
 
         setContentView(scroll);
+    }
+
+    private void pickAppointment() {
+        pauseVoice();
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        DateParser.Result cur = DateParser.parse(text(APPT), c);
+        if (cur != null) c.setTimeInMillis(cur.start);
+        else {
+            c.add(java.util.Calendar.DAY_OF_YEAR, 1);
+            c.set(java.util.Calendar.HOUR_OF_DAY, 9);
+            c.set(java.util.Calendar.MINUTE, 0);
+        }
+        new android.app.DatePickerDialog(this, (dp, y, m, dd) -> {
+            c.set(y, m, dd);
+            new android.app.TimePickerDialog(this, (tp, hh, mi) -> {
+                c.set(java.util.Calendar.HOUR_OF_DAY, hh);
+                c.set(java.util.Calendar.MINUTE, mi);
+                fields[APPT].setText(DateParser.format(c.getTimeInMillis()));
+            }, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), true).show();
+        }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show();
     }
 
     private Button bigButton(String text, int color) {
@@ -448,7 +496,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
     }
 
     private void pauseVoice() {
-        if (voicePaused || finished) return;
+        if (voicePaused || finished || silent) return;
         voicePaused = true;
         destroyRecognizer();
         if (tts != null) tts.stop();
@@ -461,6 +509,12 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         destroyRecognizer();
         save();
         String name = existing != null ? existing.name : text(NAME);
+        if (silent) {
+            setMic(apptFailed ? "✅ Αποθηκεύτηκε — ⚠ το ραντεβού δεν μπήκε στο ημερολόγιο" : "✅ Αποθηκεύτηκε", 0xFF2E7D32);
+            if (apptFailed) android.widget.Toast.makeText(this, "Το ραντεβού δεν μπήκε στο ημερολόγιο — δες ⚙", android.widget.Toast.LENGTH_LONG).show();
+            h.postDelayed(this::finishAndRemoveTask, apptFailed ? 2500 : 700);
+            return;
+        }
         setMic(apptFailed ? "✅ Αποθηκεύτηκε — ⚠ το ραντεβού δεν μπήκε στο ημερολόγιο" : "✅ Αποθηκεύτηκε", 0xFF2E7D32);
         String bye = "Αποθηκεύτηκε." + (name.isEmpty() ? "" : " " + name + ".");
         if (apptSaved) bye += " Το ραντεβού μπήκε στο ημερολόγιο.";

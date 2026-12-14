@@ -34,6 +34,15 @@ public class CallReceiver extends BroadcastReceiver {
     static final String CHANNEL = "calls";
     static final int NOTIF_ID = 1;
 
+    /** How the note is taken (chosen in settings). */
+    static final String MODE_VOICE_AFTER = "voice_after";   // after the call, asks out loud
+    static final String MODE_FORM_DURING = "form_during";   // during the call, silent form to type into
+    static final String MODE_FORM_AFTER = "form_after";     // after the call, silent form
+
+    static String mode(Context ctx) {
+        return ctx.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getString("mode", MODE_VOICE_AFTER);
+    }
+
     @Override
     public void onReceive(Context ctx, Intent intent) {
         if (!TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(intent.getAction())) return;
@@ -56,18 +65,25 @@ public class CallReceiver extends BroadcastReceiver {
         long now = System.currentTimeMillis();
 
         if (TelephonyManager.EXTRA_STATE_RINGING.equals(state)) {
-            e.putBoolean("incoming", true).putBoolean("connected", false).putLong("started", now);
+            e.putBoolean("incoming", true).putBoolean("connected", false).putBoolean("shown", false).putLong("started", now);
             e.putString("num", hasNum ? num : "");
         } else if (TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state)) {
+            boolean answered = TelephonyManager.EXTRA_STATE_RINGING.equals(last);
             if (TelephonyManager.EXTRA_STATE_IDLE.equals(last)) {
-                e.putBoolean("incoming", false).putLong("started", now);
+                e.putBoolean("incoming", false).putBoolean("shown", false).putLong("started", now);
                 e.putString("num", hasNum ? num : "");
             } else if (hasNum) {
                 e.putString("num", num);
             }
             e.putBoolean("connected", true);
+            if (answered && MODE_FORM_DURING.equals(mode(ctx))
+                    && ctx.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getBoolean("enabled", true)) {
+                e.putBoolean("shown", true).commit();
+                onCallAnswered(ctx, hasNum ? num : sp.getString("num", ""));
+                return;
+            }
         } else { // IDLE: the call is over
-            boolean connected = sp.getBoolean("connected", false);
+            boolean connected = sp.getBoolean("connected", false) && !sp.getBoolean("shown", false);
             boolean incoming = sp.getBoolean("incoming", false);
             String stored = sp.getString("num", "");
             long started = sp.getLong("started", now);
@@ -76,6 +92,20 @@ public class CallReceiver extends BroadcastReceiver {
             return;
         }
         e.commit();
+    }
+
+    /** Incoming call just answered, "form during the call" mode: open the silent form now. */
+    private void onCallAnswered(Context ctx, String num) {
+        final PendingResult pr = goAsync();
+        final Context app = ctx.getApplicationContext();
+        new Thread(() -> {
+            String number = num == null ? "" : num;
+            if (!number.isEmpty() && isContact(app, number)) {
+                pr.finish();
+                return;
+            }
+            new Handler(Looper.getMainLooper()).post(() -> launch(app, number, "in", true, pr));
+        }).start();
     }
 
     private void onCallEnded(Context ctx, boolean incoming, String storedNum, long started) {
@@ -103,7 +133,8 @@ public class CallReceiver extends BroadcastReceiver {
             } catch (Exception ignored) {
             }
             final String n = number;
-            new Handler(Looper.getMainLooper()).post(() -> launch(app, n, incoming ? "in" : "out", pr));
+            boolean silent = !MODE_VOICE_AFTER.equals(mode(app));
+            new Handler(Looper.getMainLooper()).post(() -> launch(app, n, incoming ? "in" : "out", silent, pr));
         }).start();
     }
 
@@ -136,11 +167,12 @@ public class CallReceiver extends BroadcastReceiver {
         }
     }
 
-    private static void launch(Context ctx, String number, String type, PendingResult pr) {
+    private static void launch(Context ctx, String number, String type, boolean silent, PendingResult pr) {
         Intent a = new Intent(ctx, VoiceNoteActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(VoiceNoteActivity.EXTRA_NUMBER, number)
-                .putExtra(VoiceNoteActivity.EXTRA_TYPE, type);
+                .putExtra(VoiceNoteActivity.EXTRA_TYPE, type)
+                .putExtra(VoiceNoteActivity.EXTRA_SILENT, silent);
 
         Handler h = new Handler(Looper.getMainLooper());
         if (Settings.canDrawOverlays(ctx)) {
@@ -207,13 +239,19 @@ public class CallReceiver extends BroadcastReceiver {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(ctx, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_call)
-                    .setContentTitle("Νέος πελάτης;")
-                    .setContentText("Πάτα για σημείωση της κλήσης")
+                    .setContentTitle("📝 Νέος πελάτης" + (number(a).isEmpty() ? "" : " " + number(a)))
+                    .setContentText("Πάτα για να γράψεις τα στοιχεία")
+                    .setCategory(Notification.CATEGORY_CALL)
                     .setContentIntent(pi)
                     .setAutoCancel(true)
                     .build();
             nm.notify(NOTIF_ID, n);
         } catch (Exception ignored) {
         }
+    }
+
+    private static String number(Intent a) {
+        String n = a.getStringExtra(VoiceNoteActivity.EXTRA_NUMBER);
+        return n == null ? "" : n;
     }
 }

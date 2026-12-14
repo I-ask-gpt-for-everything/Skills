@@ -28,7 +28,12 @@ public class SettingsActivity extends Activity {
     private static final String[] REMINDER_LABELS = {"15 λεπτά πριν", "30 λεπτά πριν", "1 ώρα πριν", "2 ώρες πριν", "1 μέρα πριν"};
 
     private LinearLayout setupBox;
-    private Button calButton, remButton;
+    private Button calButton, remButton, modeButton;
+    private static final String[] MODES = {CallReceiver.MODE_VOICE_AFTER, CallReceiver.MODE_FORM_DURING, CallReceiver.MODE_FORM_AFTER};
+    private static final String[] MODE_LABELS = {
+            "🗣 Μετά την κλήση — με φωνή\n(ρωτάει και απαντάς, χωρίς να αγγίξεις)",
+            "✍ Κατά την κλήση — γράφω\n(ανοίγει φόρμα μόλις σηκώσεις, χωρίς φωνή)",
+            "✍ Μετά την κλήση — γράφω\n(ανοίγει φόρμα όταν κλείσεις, χωρίς φωνή)"};
     private int asked = 0;
 
     static String[] runtimePerms() {
@@ -51,8 +56,9 @@ public class SettingsActivity extends Activity {
         return m;
     }
 
+    /** The permissions without which nothing works (the overlay one only makes the screen open by itself). */
     static boolean ready(Context c) {
-        return missing(c).isEmpty() && Settings.canDrawOverlays(c);
+        return missing(c).isEmpty();
     }
 
     private static String label(String p) {
@@ -92,10 +98,14 @@ public class SettingsActivity extends Activity {
         root.addView(setupBox);
 
         SharedPreferences sp = getSharedPreferences(CallReceiver.SETTINGS, MODE_PRIVATE);
-        root.addView(Ui.heading(this, "Μετά την κλήση"));
-        root.addView(toggle("Να ρωτάει μετά από κλήση με άγνωστο αριθμό", "enabled", true, sp));
+        root.addView(Ui.heading(this, "Τρόπος"));
+        modeButton = Ui.button(this, "", 0xFF2E7D32);
+        modeButton.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        modeButton.setOnClickListener(v -> chooseMode());
+        root.addView(modeButton, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(toggle("Να ανοίγει σε κλήση με άγνωστο αριθμό", "enabled", true, sp));
         root.addView(toggle("Και όταν καλώ εγώ άγνωστο αριθμό", "outgoing", false, sp));
-        root.addView(toggle("Να ρωτάει και για ραντεβού", "askAppt", true, sp));
+        root.addView(toggle("Με φωνή: να ρωτάει και για ραντεβού", "askAppt", true, sp));
         root.addView(toggle("Δυνατή φωνή (ανεβάζει την ένταση όσο ρωτάει)", "loud", true, sp));
 
         root.addView(Ui.heading(this, "Ημερολόγιο"));
@@ -123,6 +133,20 @@ public class SettingsActivity extends Activity {
         super.onResume();
         refreshSetup();
         refreshCalendar();
+        refreshMode();
+    }
+
+    private void refreshMode() {
+        String m = CallReceiver.mode(this);
+        for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(m)) modeButton.setText(MODE_LABELS[i]);
+    }
+
+    private void chooseMode() {
+        new AlertDialog.Builder(this).setTitle("Πώς θέλεις να κρατάς σημείωση;")
+                .setItems(MODE_LABELS, (d, w) -> {
+                    getSharedPreferences(CallReceiver.SETTINGS, MODE_PRIVATE).edit().putString("mode", MODES[w]).apply();
+                    refreshMode();
+                }).show();
     }
 
     private void refreshSetup() {
@@ -133,37 +157,47 @@ public class SettingsActivity extends Activity {
             setupBox.addView(Ui.card(this, "✅ Όλα έτοιμα", 0xFFE8F5E9));
             return;
         }
-        StringBuilder sb = new StringBuilder("Λείπουν:\n");
-        for (String p : miss) sb.append("❌ ").append(label(p)).append('\n');
-        if (!overlay) sb.append("❌ Εμφάνιση πάνω από άλλες εφαρμογές\n");
-        setupBox.addView(Ui.card(this, sb.toString().trim(), 0xFFFFF3E0));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(this, 8);
 
-        Button fix = Ui.button(this, miss.isEmpty() ? "Άνοιγμα ρύθμισης: εμφάνιση πάνω από εφαρμογές" : "Δώσε τις άδειες", 0xFFE65100);
-        fix.setOnClickListener(v -> {
-            if (!miss.isEmpty()) {
+        if (!miss.isEmpty()) {
+            StringBuilder sb = new StringBuilder("Λείπουν άδειες:\n");
+            for (String p : miss) sb.append("❌ ").append(label(p)).append('\n');
+            setupBox.addView(Ui.card(this, sb.toString().trim(), 0xFFFFF3E0));
+            Button fix = Ui.button(this, "Δώσε τις άδειες", 0xFFE65100);
+            fix.setOnClickListener(v -> {
                 if (asked >= 2) openAppDetails();
                 else {
                     asked++;
                     requestPermissions(miss.toArray(new String[0]), REQ_PERMS);
                 }
-            } else {
-                try {
-                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-                } catch (ActivityNotFoundException ex) {
-                    openAppDetails();
-                }
+            });
+            setupBox.addView(fix, lp);
+            return;
+        }
+
+        // Only the overlay permission is missing.
+        setupBox.addView(Ui.card(this,
+                "Το κινητό δεν σε αφήνει ακόμα να ανοίγει η οθόνη μόνη της. Μέχρι τότε θα βγαίνει ειδοποίηση "
+                        + "«📝 Νέος πελάτης» και την πατάς.\n\nΓια να ανοίγει μόνη της (μία φορά):\n"
+                        + "1. Πάτα το κουμπί 1 και προσπάθησε να ενεργοποιήσεις τον διακόπτη. Θα βγει μήνυμα «Περιορισμένη ρύθμιση» → OK.\n"
+                        + "2. Πάτα το κουμπί 2 → ⋮ πάνω δεξιά → «Να επιτρέπονται οι περιορισμένες ρυθμίσεις» → PIN ή δακτυλικό.\n"
+                        + "3. Ξαναπάτα το κουμπί 1 και άναψε τον διακόπτη.\n\n"
+                        + "Το ⋮ μενού εμφανίζεται μόνο αφού γίνει το βήμα 1.", 0xFFFFF3E0));
+        Button b1 = Ui.button(this, "1. Εμφάνιση πάνω από εφαρμογές", 0xFFE65100);
+        b1.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException ex) {
+                openAppDetails();
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = Ui.dp(this, 8);
-        setupBox.addView(fix, lp);
-
-        TextView hint = new TextView(this);
-        hint.setText("Αν η ρύθμιση είναι γκρι: Ρυθμίσεις → Εφαρμογές → Νέος Πελάτης → ⋮ πάνω δεξιά → «Να επιτρέπονται οι περιορισμένες ρυθμίσεις».");
-        hint.setTextSize(14);
-        hint.setTextColor(0xFF6D4C41);
-        hint.setPadding(0, Ui.dp(this, 6), 0, 0);
-        setupBox.addView(hint);
+        setupBox.addView(b1, lp);
+        Button b2 = Ui.button(this, "2. Στοιχεία εφαρμογής (για το ⋮)", 0xFFE65100);
+        b2.setOnClickListener(v -> openAppDetails());
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-1, -2);
+        lp2.topMargin = Ui.dp(this, 8);
+        setupBox.addView(b2, lp2);
     }
 
     private void refreshCalendar() {
