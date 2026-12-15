@@ -85,7 +85,8 @@ public class SettingsActivity extends Activity {
         back.setOnClickListener(v -> finish());
         top.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 56), -2));
         TextView title = new TextView(this);
-        title.setText("Ρυθμίσεις");
+        title.setText(android.text.Html.fromHtml("Ρυθμίσεις <small><small><font color='#888888'>έκδ. "
+                + BuildInfo.version(this) + "</font></small></small>", android.text.Html.FROM_HTML_MODE_LEGACY));
         title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(0xFF1B5E20);

@@ -44,7 +44,8 @@ public class MainActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("Νέος Πελάτης");
+        title.setText(android.text.Html.fromHtml("Νέος Πελάτης <small><small><font color='#888888'>έκδ. "
+                + BuildInfo.version(this) + "</font></small></small>", android.text.Html.FROM_HTML_MODE_LEGACY));
         title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(0xFF1B5E20);
