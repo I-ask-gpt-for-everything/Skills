@@ -100,6 +100,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
         type = nz(i.getStringExtra(EXTRA_TYPE));
         if (type.isEmpty()) type = "manual";
         silent = i.getBooleanExtra(EXTRA_SILENT, false);
+        if (!"manual".equals(type)) DebugLog.add(this, "✅ η οθόνη άνοιξε (" + type + ")");
         existing = number.isEmpty() ? null : NoteStore.findByNumber(this, number);
 
         if (number.isEmpty()) steps.add(PHONE);
@@ -134,6 +135,8 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
     protected void onNewIntent(Intent intent) {
         // Another call ended while this screen was open: keep what we have, start over for the new one.
         super.onNewIntent(intent);
+        // The same call can open the screen twice (notification and direct start): keep going.
+        if (number.equals(nz(intent.getStringExtra(EXTRA_NUMBER)))) return;
         save();
         setIntent(intent);
         recreate();
@@ -543,6 +546,7 @@ public class VoiceNoteActivity extends Activity implements TextToSpeech.OnInitLi
     private void save() {
         if (saved) return;
         saved = true;
+        if ("test".equals(type)) return; // the settings test button: nothing to keep
         String note = text(NOTE);
         Note n;
         if (existing != null) {

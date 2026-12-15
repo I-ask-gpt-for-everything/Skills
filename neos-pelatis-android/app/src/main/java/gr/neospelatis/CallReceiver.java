@@ -55,6 +55,7 @@ public class CallReceiver extends BroadcastReceiver {
         SharedPreferences sp = ctx.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
         String last = sp.getString("state", TelephonyManager.EXTRA_STATE_IDLE);
         SharedPreferences.Editor e = sp.edit();
+        DebugLog.add(ctx, "κλήση: " + last + " → " + state + (hasNum ? " " + DebugLog.mask(num) : ""));
 
         // Android sends every change twice (with and without the number): only the first counts.
         if (state.equals(last)) {
@@ -89,6 +90,8 @@ public class CallReceiver extends BroadcastReceiver {
             long started = sp.getLong("started", now);
             e.putBoolean("connected", false).commit();
             if (connected) onCallEnded(ctx, incoming, stored, started);
+            else if (TelephonyManager.EXTRA_STATE_RINGING.equals(last)) DebugLog.add(ctx, "αναπάντητη — δεν ανοίγει τίποτα");
+            else if (sp.getBoolean("shown", false)) DebugLog.add(ctx, "τέλος κλήσης — η φόρμα είχε ήδη ανοίξει");
             return;
         }
         e.commit();
@@ -101,17 +104,25 @@ public class CallReceiver extends BroadcastReceiver {
         new Thread(() -> {
             String number = num == null ? "" : num;
             if (!number.isEmpty() && isContact(app, number)) {
+                DebugLog.add(app, "σήκωσες γνωστή επαφή — τίποτα");
                 pr.finish();
                 return;
             }
+            DebugLog.add(app, "σήκωσες άγνωστο " + DebugLog.mask(number) + " — ανοίγω φόρμα");
             new Handler(Looper.getMainLooper()).post(() -> launch(app, number, "in", true, pr));
         }).start();
     }
 
     private void onCallEnded(Context ctx, boolean incoming, String storedNum, long started) {
         SharedPreferences settings = ctx.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE);
-        if (!settings.getBoolean("enabled", true)) return;
-        if (!incoming && !settings.getBoolean("outgoing", false)) return;
+        if (!settings.getBoolean("enabled", true)) {
+            DebugLog.add(ctx, "τέλος κλήσης — η εφαρμογή είναι απενεργοποιημένη στις ρυθμίσεις");
+            return;
+        }
+        if (!incoming && !settings.getBoolean("outgoing", false)) {
+            DebugLog.add(ctx, "τέλος εξερχόμενης — οι εξερχόμενες είναι κλειστές στις ρυθμίσεις");
+            return;
+        }
 
         final PendingResult pr = goAsync();
         final Context app = ctx.getApplicationContext();
@@ -126,11 +137,15 @@ public class CallReceiver extends BroadcastReceiver {
                 }
                 if (fromLog != null) number = fromLog;
                 if (number == null) number = "";
+                DebugLog.add(app, "τέλος κλήσης, αριθμός " + DebugLog.mask(number)
+                        + (fromLog != null ? " (από αρχείο κλήσεων)" : " (χωρίς αρχείο κλήσεων)"));
                 if (!number.isEmpty() && isContact(app, number)) {
+                    DebugLog.add(app, "είναι στις επαφές — τίποτα");
                     pr.finish();
                     return;
                 }
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                DebugLog.add(app, "σφάλμα: " + ex);
             }
             final String n = number;
             boolean silent = !MODE_VOICE_AFTER.equals(mode(app));
@@ -167,34 +182,53 @@ public class CallReceiver extends BroadcastReceiver {
         }
     }
 
-    private static void launch(Context ctx, String number, String type, boolean silent, PendingResult pr) {
+    /** Opens the note screen from the background; also used by the test button (pr = null). */
+    static void launch(Context ctx, String number, String type, boolean silent, PendingResult pr) {
         Intent a = new Intent(ctx, VoiceNoteActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(VoiceNoteActivity.EXTRA_NUMBER, number)
                 .putExtra(VoiceNoteActivity.EXTRA_TYPE, type)
                 .putExtra(VoiceNoteActivity.EXTRA_SILENT, silent);
 
+        boolean overlay = Settings.canDrawOverlays(ctx);
+        boolean fullScreen = canFullScreen(ctx);
+        DebugLog.add(ctx, "άνοιγμα (" + (silent ? "φόρμα" : "φωνή") + "): πάνω από εφαρμογές=" + (overlay ? "ναι" : "όχι")
+                + ", πλήρης οθόνη=" + (fullScreen ? "ναι" : "όχι"));
+
+        // The notification goes first: with full-screen permission it opens the screen by itself on a
+        // locked phone, otherwise it stays at the top to be tapped. The screen removes it when it opens.
+        notifyFallback(ctx, a);
+
         Handler h = new Handler(Looper.getMainLooper());
-        if (Settings.canDrawOverlays(ctx)) {
+        if (overlay) {
             // Android 15 lets an app open a screen from the background only while one of its
             // overlay windows is visible: show a short banner, open the screen, remove the banner.
             View banner = showBanner(ctx);
             try {
                 ctx.startActivity(a);
-            } catch (Exception ignored) {
-                notifyFallback(ctx, a);
+            } catch (Exception ex) {
+                DebugLog.add(ctx, "σφάλμα ανοίγματος: " + ex);
             }
             h.postDelayed(() -> {
                 removeBanner(ctx, banner);
-                pr.finish();
+                if (pr != null) pr.finish();
             }, 2500);
         } else {
             try {
-                ctx.startActivity(a);
-            } catch (Exception ignored) {
+                ctx.startActivity(a); // usually blocked by Android without the overlay permission
+            } catch (Exception ex) {
+                DebugLog.add(ctx, "σφάλμα ανοίγματος: " + ex);
             }
-            notifyFallback(ctx, a);
-            pr.finish();
+            if (pr != null) pr.finish();
+        }
+    }
+
+    static boolean canFullScreen(Context ctx) {
+        if (android.os.Build.VERSION.SDK_INT < 34) return true;
+        try {
+            return ctx.getSystemService(NotificationManager.class).canUseFullScreenIntent();
+        } catch (Exception ex) {
+            return false;
         }
     }
 
@@ -243,10 +277,12 @@ public class CallReceiver extends BroadcastReceiver {
                     .setContentText("Πάτα για να γράψεις τα στοιχεία")
                     .setCategory(Notification.CATEGORY_CALL)
                     .setContentIntent(pi)
+                    .setFullScreenIntent(pi, true)
                     .setAutoCancel(true)
                     .build();
             nm.notify(NOTIF_ID, n);
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            DebugLog.add(ctx, "σφάλμα ειδοποίησης: " + ex);
         }
     }
 

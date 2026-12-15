@@ -118,6 +118,16 @@ public class SettingsActivity extends Activity {
         lp.topMargin = Ui.dp(this, 8);
         root.addView(remButton, lp);
 
+        root.addView(Ui.heading(this, "🔎 Έλεγχος"));
+        Button test = Ui.button(this, "🧪 Δοκιμή αυτόματου ανοίγματος", 0xFF455A64);
+        test.setOnClickListener(v -> runTest());
+        root.addView(test, new LinearLayout.LayoutParams(-1, -2));
+        Button log = Ui.button(this, "📋 Τι έγινε στις τελευταίες κλήσεις", 0xFF455A64);
+        log.setOnClickListener(v -> showLog());
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
+        llp.topMargin = Ui.dp(this, 8);
+        root.addView(log, llp);
+
         root.addView(Ui.heading(this, "Φωνητικές εντολές"));
         TextView help = new TextView(this);
         help.setText("«τίποτα» → προσπερνάει την ερώτηση\n«τέλος» → αποθηκεύει αμέσως\n«άκυρο» → πετάει τη σημείωση\n"
@@ -134,6 +144,52 @@ public class SettingsActivity extends Activity {
         refreshSetup();
         refreshCalendar();
         refreshMode();
+    }
+
+    /** Opens the note screen from the background after a few seconds, exactly as after a call. */
+    private void runTest() {
+        new AlertDialog.Builder(this)
+                .setMessage("Πάτα ΟΚ και μετά πήγαινε στην αρχική οθόνη (ή κλείδωσε το κινητό).\n\n"
+                        + "Σε 8 δευτερόλεπτα η εφαρμογή θα προσπαθήσει να ανοίξει μόνη της, όπως μετά από κλήση. "
+                        + "Η δοκιμή δεν αποθηκεύει τίποτα.")
+                .setPositiveButton("ΟΚ", (d, w) -> {
+                    Context app = getApplicationContext();
+                    DebugLog.add(app, "— δοκιμή ξεκίνησε —");
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() ->
+                            CallReceiver.launch(app, "", "test",
+                                    !CallReceiver.MODE_VOICE_AFTER.equals(CallReceiver.mode(app)), null), 8000);
+                })
+                .setNegativeButton("Άκυρο", null).show();
+    }
+
+    private void showLog() {
+        TextView t = new TextView(this);
+        t.setText(DebugLog.tail(this, 60));
+        t.setTextSize(13);
+        t.setTextIsSelectable(true);
+        t.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), 0);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(t);
+        new AlertDialog.Builder(this).setTitle("Τελευταίες κλήσεις (νεότερη πάνω)")
+                .setView(sv)
+                .setPositiveButton("Αποστολή", (d, w) -> {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("text/plain");
+                    i.putExtra(Intent.EXTRA_TEXT, "Νέος Πελάτης " + BuildInfo.version(this) + "\n" + status(this) + "\n\n" + DebugLog.tail(this, 120));
+                    startActivity(Intent.createChooser(i, "Αποστολή"));
+                })
+                .setNeutralButton("Καθαρισμός", (d, w) -> DebugLog.clear(this))
+                .setNegativeButton("Κλείσιμο", null).show();
+    }
+
+    /** One line with every switch that matters, for the shared log. */
+    static String status(Context c) {
+        return "Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL
+                + " | τρόπος=" + CallReceiver.mode(c)
+                + " | ενεργή=" + c.getSharedPreferences(CallReceiver.SETTINGS, MODE_PRIVATE).getBoolean("enabled", true)
+                + " | άδειες που λείπουν=" + missing(c).size()
+                + " | πάνω από εφαρμογές=" + Settings.canDrawOverlays(c)
+                + " | πλήρης οθόνη=" + CallReceiver.canFullScreen(c);
     }
 
     private void refreshMode() {
@@ -177,6 +233,23 @@ public class SettingsActivity extends Activity {
         }
 
         // Only the overlay permission is missing.
+        if (!CallReceiver.canFullScreen(this) && Build.VERSION.SDK_INT >= 34) {
+            setupBox.addView(Ui.card(this,
+                    "Πρώτα δοκίμασε αυτό (πιο εύκολο): «Ειδοποιήσεις πλήρους οθόνης». "
+                            + "Με αυτό, αν το κινητό είναι κλειδωμένο όταν κλείνεις, η οθόνη ανοίγει μόνη της.", 0xFFFFF3E0));
+            Button fs = Ui.button(this, "Άνοιγμα: ειδοποιήσεις πλήρους οθόνης", 0xFFE65100);
+            fs.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (ActivityNotFoundException ex) {
+                    openAppDetails();
+                }
+            });
+            LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, -2);
+            fl.topMargin = Ui.dp(this, 8);
+            setupBox.addView(fs, fl);
+        }
         setupBox.addView(Ui.card(this,
                 "Το κινητό δεν σε αφήνει ακόμα να ανοίγει η οθόνη μόνη της. Μέχρι τότε θα βγαίνει ειδοποίηση "
                         + "«📝 Νέος πελάτης» και την πατάς.\n\nΓια να ανοίγει μόνη της (μία φορά):\n"
