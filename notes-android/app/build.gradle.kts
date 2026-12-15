@@ -20,8 +20,8 @@ android {
         applicationId = "app.quicknotes"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
     }
 
     signingConfigs {
@@ -59,6 +59,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("sh.calvin.reorderable:reorderable:2.4.3")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
@@ -66,5 +69,6 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.pixelCopyRenderMode", "hardware")
     systemProperty("shots.dir", layout.buildDirectory.dir("shots").get().asFile.absolutePath)
 }

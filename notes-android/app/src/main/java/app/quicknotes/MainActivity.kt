@@ -1,6 +1,8 @@
 package app.quicknotes
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,14 +31,29 @@ class MainActivity : ComponentActivity() {
         vm.flushAll()
     }
 
+    @Suppress("DEPRECATION")
+    private fun streams(i: Intent): List<Uri> = when (i.action) {
+        Intent.ACTION_SEND -> listOfNotNull(
+            if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else i.getParcelableExtra(Intent.EXTRA_STREAM)
+        )
+        else -> (if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else i.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+    }
+
     private fun handle(i: Intent?) {
         when (i?.action) {
             ACTION_NEW_NOTE -> vm.newNote()
             ACTION_NEW_LIST -> vm.newNote(checklist = true)
-            Intent.ACTION_SEND -> {
+            ACTION_OPEN_NOTE -> i.getLongExtra("id", 0).takeIf { it != 0L }?.let(vm::open)
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val text = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 val subject = i.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
-                if (text.isNotBlank() || subject.isNotBlank()) vm.newNote(text = text, title = subject)
+                val uris = streams(i)
+                when {
+                    uris.isNotEmpty() -> vm.newNoteFromShare(uris, text, subject)
+                    text.isNotBlank() || subject.isNotBlank() -> vm.newNote(text = text, title = subject)
+                }
             }
         }
         // Don't replay the same action after a configuration change / recreate.
@@ -46,5 +63,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_NEW_NOTE = "app.quicknotes.NEW_NOTE"
         const val ACTION_NEW_LIST = "app.quicknotes.NEW_LIST"
+        const val ACTION_OPEN_NOTE = "app.quicknotes.OPEN_NOTE"
     }
 }

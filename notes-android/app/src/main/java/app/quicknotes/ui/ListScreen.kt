@@ -1,20 +1,24 @@
 package app.quicknotes.ui
 
-import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,16 +28,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Checklist
@@ -67,8 +74,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,22 +87,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.quicknotes.Block
 import app.quicknotes.Note
 import app.quicknotes.NotesViewModel
-import app.quicknotes.parseItems
+import app.quicknotes.fold
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyStaggeredGridState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ListScreen(vm: NotesViewModel, snackbar: SnackbarHostState) {
     val trash = vm.showTrash
@@ -107,23 +124,34 @@ fun ListScreen(vm: NotesViewModel, snackbar: SnackbarHostState) {
         }
     }
 
-    val q = vm.query.trim().lowercase()
+    val q = fold(vm.query.trim())
+    val words = q.split(' ').filter { it.isNotEmpty() }
     val visible = vm.notes.asSequence()
         .filter { it.inTrash == trash && !it.isBlank }
-        .filter { trash || vm.labelFilter == null || it.label == vm.labelFilter }
-        .filter {
-            q.isEmpty() || it.title.lowercase().contains(q) || it.body.lowercase().contains(q) ||
-                it.label.lowercase().contains(q)
-        }
+        .filter { trash || vm.labelFilter == null || vm.labelFilter in it.labels }
+        .filter { n -> words.all { n.searchText.contains(it) } }
         .sortedWith(
             if (trash) compareByDescending { it.deletedAt }
-            else compareByDescending<Note> { it.pinned }.thenByDescending { it.updated }
+            else compareByDescending<Note> { it.pinned }.thenByDescending { it.position }
         ).toList()
     val pinned = if (trash) emptyList() else visible.filter { it.pinned }
     val others = if (trash) visible else visible.filter { !it.pinned }
 
     var sheetFor by remember { mutableStateOf<Long?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
+
+    val haptic = LocalHapticFeedback.current
+    val gridState = rememberLazyStaggeredGridState()
+    var moved by remember { mutableStateOf(false) }
+    val reorder = rememberReorderableLazyStaggeredGridState(gridState) { from, to ->
+        val a = from.key as? Long
+        val b = to.key as? Long
+        if (a != null && b != null) {
+            vm.move(a, b)
+            moved = true
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -132,9 +160,7 @@ fun ListScreen(vm: NotesViewModel, snackbar: SnackbarHostState) {
         },
         floatingActionButton = {
             if (!trash) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SmallFloatingActionButton(onClick = { vm.newNote(checklist = true) }) {
-                    Icon(Icons.Outlined.Checklist, "Νέα λίστα")
-                }
+                SmallFloatingActionButton(onClick = { vm.newNote(checklist = true) }) { Icon(Icons.Outlined.Checklist, "Νέα λίστα") }
                 FloatingActionButton(onClick = { vm.newNote() }) { Icon(Icons.Outlined.Add, "Νέα σημείωση") }
             }
         },
@@ -152,26 +178,41 @@ fun ListScreen(vm: NotesViewModel, snackbar: SnackbarHostState) {
                 )
             } else {
                 LazyVerticalStaggeredGrid(
+                    state = gridState,
                     columns = StaggeredGridCells.Fixed(if (vm.grid) 2 else 1),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 160.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalItemSpacing = 10.dp,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (pinned.isNotEmpty()) {
-                        item(span = StaggeredGridItemSpan.FullLine) { SectionHeader("ΚΑΡΦΙΤΣΩΜΕΝΕΣ") }
-                        items(pinned, key = { it.id }) { n ->
-                            NoteCard(n, onClick = { vm.open(n.id) }, onLongClick = { sheetFor = n.id })
+                    val card: @Composable LazyStaggeredGridItemScope.(Note) -> Unit = { n ->
+                        if (trash) {
+                            NoteCard(n, Modifier.combinedClickable(onClick = { sheetFor = n.id }, onLongClick = { sheetFor = n.id }))
+                        } else {
+                            ReorderableItem(
+                                reorder, key = n.id,
+                                animateItemModifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                            ) { dragging ->
+                                val elevation by animateDpAsState(if (dragging) 10.dp else 0.dp, label = "lift")
+                                NoteCard(
+                                    n,
+                                    Modifier
+                                        .shadow(elevation, RoundedCornerShape(14.dp))
+                                        .combinedClickable(onClick = { vm.open(n.id) }, onLongClick = {})
+                                        .longPressDraggableHandle(
+                                            onDragStarted = { moved = false; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                            onDragStopped = { if (!moved) sheetFor = n.id },
+                                        ),
+                                )
+                            }
                         }
-                        if (others.isNotEmpty()) item(span = StaggeredGridItemSpan.FullLine) { SectionHeader("ΑΛΛΕΣ") }
                     }
-                    items(others, key = { it.id }) { n ->
-                        NoteCard(
-                            n,
-                            onClick = { if (trash) sheetFor = n.id else vm.open(n.id) },
-                            onLongClick = { sheetFor = n.id },
-                        )
+                    if (pinned.isNotEmpty()) {
+                        item(key = "h-pinned", span = StaggeredGridItemSpan.FullLine) { SectionHeader("ΚΑΡΦΙΤΣΩΜΕΝΕΣ") }
+                        items(pinned, key = { it.id }) { card(it) }
+                        if (others.isNotEmpty()) item(key = "h-others", span = StaggeredGridItemSpan.FullLine) { SectionHeader("ΑΛΛΕΣ") }
                     }
+                    items(others, key = { it.id }) { card(it) }
                 }
             }
         }
@@ -195,7 +236,7 @@ fun ListScreen(vm: NotesViewModel, snackbar: SnackbarHostState) {
 @Composable
 private fun SearchBar(vm: NotesViewModel) {
     var menu by remember { mutableStateOf(false) }
-    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         uri?.let(vm::export)
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -216,7 +257,7 @@ private fun SearchBar(vm: NotesViewModel) {
                     onValueChange = { vm.query = it },
                     singleLine = true,
                     textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -237,12 +278,12 @@ private fun SearchBar(vm: NotesViewModel) {
                         onClick = {
                             menu = false
                             val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                            exporter.launch("simeioseis-$d.json")
+                            exporter.launch("simeioseis-$d.zip")
                         },
                     )
                     DropdownMenuItem(
                         text = { Text("Εισαγωγή αντιγράφου") }, leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
-                        onClick = { menu = false; importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                        onClick = { menu = false; importer.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "text/plain")) },
                     )
                 }
             }
@@ -250,7 +291,6 @@ private fun SearchBar(vm: NotesViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrashBar(onBack: () -> Unit, onEmpty: () -> Unit, hasItems: Boolean) {
     Row(
@@ -295,73 +335,116 @@ private fun SectionHeader(text: String) {
 @Composable
 private fun EmptyState(text: String) {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(
-            text, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+// ---------------- card ----------------
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NoteCard(n: Note, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val bg = noteColor(n.color)
+fun NoteCard(n: Note, modifier: Modifier = Modifier) {
+    val link = MaterialTheme.colorScheme.primary
+    val firstImage = n.blocks.firstOrNull { it is Block.Image } as Block.Image?
+    val moreImages = n.blocks.count { it is Block.Image } - 1
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = bg),
+        colors = CardDefaults.cardColors(containerColor = noteColor(n.color)),
         border = if (n.color == 0) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        modifier = modifier.fillMaxWidth(),
     ) {
+        firstImage?.let { CardImage(it.file, moreImages) }
         Column(Modifier.padding(14.dp)) {
             if (n.title.isNotBlank()) {
                 Text(
                     n.title.trim(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
-            if (n.checklist) {
-                val items = parseItems(n.body).filter { it.text.isNotBlank() }
-                val open = items.filter { !it.checked }
-                val done = items.size - open.size
-                if (n.title.isNotBlank() && items.isNotEmpty()) Spacer(Modifier.height(6.dp))
-                open.take(8).forEach {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.CheckBoxOutlineBlank, null, Modifier.size(16.dp).alpha(0.7f))
-                        Spacer(Modifier.width(6.dp))
-                        Text(it.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            var budget = 10
+            for (b in n.blocks) {
+                if (budget <= 0) break
+                when (b) {
+                    is Block.Text -> {
+                        val t = b.text.trim('\n')
+                        if (t.isNotBlank()) {
+                            Text(mdPreview(t, link), style = MaterialTheme.typography.bodyMedium, maxLines = budget, overflow = TextOverflow.Ellipsis)
+                            budget -= t.count { it == '\n' } + 1
+                        }
                     }
+                    is Block.Check -> if (b.text.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 1.dp)) {
+                            Icon(if (b.checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, null, Modifier.size(16.dp).alpha(0.7f))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                mdPreview(b.text, link), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                textDecoration = if (b.checked) TextDecoration.LineThrough else null,
+                                modifier = Modifier.alpha(if (b.checked) 0.6f else 1f),
+                            )
+                        }
+                        budget -= 1
+                    }
+                    is Block.Table -> { MiniTable(b); budget -= minOf(4, b.rows.size) }
+                    is Block.File -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                            Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp).alpha(0.7f))
+                            Spacer(Modifier.width(4.dp))
+                            Text(b.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        budget -= 1
+                    }
+                    is Block.Image -> {}
                 }
-                if (open.size > 8) Text("…", style = MaterialTheme.typography.bodyMedium)
-                if (done > 0) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp).alpha(0.6f)) {
-                    Icon(Icons.Outlined.CheckBox, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (done == 1) "1 ολοκληρωμένο" else "$done ολοκληρωμένα",
-                        style = MaterialTheme.typography.bodySmall, textDecoration = TextDecoration.None,
-                    )
-                }
-            } else if (n.body.isNotBlank()) {
-                if (n.title.isNotBlank()) Spacer(Modifier.height(4.dp))
-                Text(
-                    n.body.trim(), style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 10, overflow = TextOverflow.Ellipsis,
-                )
             }
-            if (n.label.isNotBlank() || n.pinned) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                    if (n.label.isNotBlank()) Surface(
-                        shape = RoundedCornerShape(8.dp), color = Color.Black.copy(alpha = 0.08f),
+            if (n.labels.isNotEmpty() || n.pinned || n.reminderAt > 0) {
+                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Text(
-                            n.label, style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1,
-                        )
+                        if (n.reminderAt > 0) ReminderChip(n.reminderAt, small = true)
+                        n.labels.forEach { LabelChip(it, small = true) }
                     }
-                    Spacer(Modifier.weight(1f))
                     if (n.pinned) Icon(Icons.Outlined.PushPin, "Καρφιτσωμένη", Modifier.size(16.dp).alpha(0.6f))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CardImage(file: String, more: Int) {
+    val (bmp, _) = rememberAttachmentBitmap(file, 720)
+    Box {
+        if (bmp != null) Image(
+            bmp, null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio((bmp.width.toFloat() / bmp.height).coerceIn(0.8f, 2.2f)),
+        ) else Spacer(Modifier.fillMaxWidth().height(120.dp))
+        if (more > 0) Surface(
+            shape = RoundedCornerShape(8.dp), color = Color.Black.copy(alpha = 0.55f),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+        ) { Text("+$more", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) }
+    }
+}
+
+@Composable
+private fun MiniTable(b: Block.Table) {
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    Column(
+        Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(6.dp)).border(0.5.dp, outline, RoundedCornerShape(6.dp)),
+    ) {
+        b.rows.take(4).forEachIndexed { r, row ->
+            Row {
+                row.take(3).forEach { cell ->
+                    Text(
+                        cell, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal),
+                        modifier = Modifier.weight(1f).border(0.25.dp, outline).padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        if (b.rows.size > 4) Text("…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 6.dp))
     }
 }
 
@@ -371,48 +454,23 @@ private fun NoteActionsSheet(n: Note, vm: NotesViewModel, onDismiss: () -> Unit)
     val ctx = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        @Composable
+        fun item(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) = ListItem(
+            headlineContent = { Text(text) }, leadingContent = { Icon(icon, null) }, colors = itemColors,
+            modifier = Modifier.clickable { action(); onDismiss() },
+        )
         if (n.inTrash) {
-            ListItem(
-                headlineContent = { Text("Επαναφορά") }, leadingContent = { Icon(Icons.Outlined.RestoreFromTrash, null) },
-                colors = itemColors, modifier = Modifier.clickableRow { vm.restore(n.id); onDismiss() },
-            )
-            ListItem(
-                headlineContent = { Text("Οριστική διαγραφή") }, leadingContent = { Icon(Icons.Outlined.DeleteForever, null) },
-                colors = itemColors, modifier = Modifier.clickableRow { vm.deleteForever(n.id); onDismiss() },
-            )
+            item("Επαναφορά", Icons.Outlined.RestoreFromTrash) { vm.restore(n.id) }
+            item("Οριστική διαγραφή", Icons.Outlined.DeleteForever) { vm.deleteForever(n.id) }
         } else {
             ColorRow(selected = n.color, onPick = { vm.setColor(n.id, it) })
-            ListItem(
-                headlineContent = { Text(if (n.pinned) "Ξεκαρφίτσωμα" else "Καρφίτσωμα") },
-                leadingContent = { Icon(Icons.Outlined.PushPin, null) },
-                colors = itemColors, modifier = Modifier.clickableRow { vm.togglePin(n.id); onDismiss() },
-            )
-            ListItem(
-                headlineContent = { Text("Δημιουργία αντιγράφου") }, leadingContent = { Icon(Icons.Outlined.ContentCopy, null) },
-                colors = itemColors, modifier = Modifier.clickableRow { vm.duplicate(n.id); onDismiss() },
-            )
-            ListItem(
-                headlineContent = { Text("Κοινοποίηση") }, leadingContent = { Icon(Icons.Outlined.Share, null) },
-                colors = itemColors, modifier = Modifier.clickableRow { shareNote(ctx, n); onDismiss() },
-            )
-            ListItem(
-                headlineContent = { Text("Διαγραφή") }, leadingContent = { Icon(Icons.Outlined.Delete, null) },
-                colors = itemColors, modifier = Modifier.clickableRow { vm.trash(n.id); onDismiss() },
-            )
+            item(if (n.pinned) "Ξεκαρφίτσωμα" else "Καρφίτσωμα", Icons.Outlined.PushPin) { vm.togglePin(n.id) }
+            item("Δημιουργία αντιγράφου", Icons.Outlined.ContentCopy) { vm.duplicate(n.id) }
+            item("Κοινοποίηση", Icons.Outlined.Share) { shareNote(ctx, n) }
+            item("Διαγραφή", Icons.Outlined.Delete) { vm.trash(n.id) }
         }
         Spacer(Modifier.height(24.dp))
     }
-}
-
-fun Modifier.clickableRow(onClick: () -> Unit) = clickable(onClick = onClick)
-
-fun shareNote(ctx: Context, n: Note) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, n.asText())
-        if (n.title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, n.title.trim())
-    }
-    ctx.startActivity(Intent.createChooser(send, "Κοινοποίηση σημείωσης"))
 }
 
 fun formatEdited(t: Long): String {

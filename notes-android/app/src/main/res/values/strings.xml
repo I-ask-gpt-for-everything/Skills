@@ -3,4 +3,5 @@
     <string name="tile_label">Νέα σημείωση</string>
     <string name="sc_new_note">Νέα σημείωση</string>
     <string name="sc_new_list">Νέα λίστα</string>
+    <string name="widget_desc">Οι σημειώσεις σου και γρήγορη νέα σημείωση</string>
 </resources>
