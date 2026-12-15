@@ -103,8 +103,9 @@ public class CallReceiver extends BroadcastReceiver {
         final Context app = ctx.getApplicationContext();
         new Thread(() -> {
             String number = num == null ? "" : num;
-            if (!number.isEmpty() && isContact(app, number)) {
-                DebugLog.add(app, "σήκωσες γνωστή επαφή — τίποτα");
+            String who = number.isEmpty() || contactsToo(app) ? null : contactInfo(app, number);
+            if (who != null) {
+                DebugLog.add(app, "σήκωσες γνωστή επαφή " + who + " — τίποτα");
                 pr.finish();
                 return;
             }
@@ -139,8 +140,9 @@ public class CallReceiver extends BroadcastReceiver {
                 if (number == null) number = "";
                 DebugLog.add(app, "τέλος κλήσης, αριθμός " + DebugLog.mask(number)
                         + (fromLog != null ? " (από αρχείο κλήσεων)" : " (χωρίς αρχείο κλήσεων)"));
-                if (!number.isEmpty() && isContact(app, number)) {
-                    DebugLog.add(app, "είναι στις επαφές — τίποτα");
+                String who = number.isEmpty() || contactsToo(app) ? null : contactInfo(app, number);
+                if (who != null) {
+                    DebugLog.add(app, "είναι στις επαφές: " + who + " — τίποτα");
                     pr.finish();
                     return;
                 }
@@ -169,6 +171,42 @@ public class CallReceiver extends BroadcastReceiver {
         } catch (Exception ignored) {
         }
         return null;
+    }
+
+    /** Setting "also for numbers in my contacts" (handy for testing with someone you know). */
+    static boolean contactsToo(Context ctx) {
+        return ctx.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getBoolean("contactsToo", false);
+    }
+
+    /**
+     * Null if the number is not in the contacts; otherwise a short description of the matching contact
+     * for the log: first letter of the name and where the contact comes from (Google, SIM, WhatsApp, …).
+     */
+    static String contactInfo(Context ctx, String number) {
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null;
+        Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number));
+        try (Cursor c = ctx.getContentResolver().query(uri,
+                new String[]{ContactsContract.PhoneLookup._ID, ContactsContract.PhoneLookup.DISPLAY_NAME,
+                        ContactsContract.PhoneLookup.NUMBER}, null, null, null)) {
+            if (c == null || !c.moveToFirst()) return null;
+            long id = c.getLong(0);
+            String name = c.getString(1);
+            String saved = c.getString(2);
+            StringBuilder sb = new StringBuilder("«");
+            sb.append(name == null || name.isEmpty() ? "?" : name.substring(0, 1)).append("…»");
+            sb.append(" αποθηκευμένος ως ").append(DebugLog.mask(saved));
+            try (Cursor r = ctx.getContentResolver().query(ContactsContract.RawContacts.CONTENT_URI,
+                    new String[]{ContactsContract.RawContacts.ACCOUNT_TYPE},
+                    ContactsContract.RawContacts.CONTACT_ID + "=?", new String[]{String.valueOf(id)}, null)) {
+                java.util.Set<String> types = new java.util.TreeSet<>();
+                while (r != null && r.moveToNext()) types.add(r.getString(0) == null ? "τοπική" : r.getString(0));
+                if (!types.isEmpty()) sb.append(" ").append(types);
+            } catch (Exception ignored) {
+            }
+            return sb.toString();
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     static boolean isContact(Context ctx, String number) {

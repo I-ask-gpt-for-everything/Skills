@@ -105,6 +105,7 @@ public class SettingsActivity extends Activity {
         root.addView(modeButton, new LinearLayout.LayoutParams(-1, -2));
         root.addView(toggle("Να ανοίγει σε κλήση με άγνωστο αριθμό", "enabled", true, sp));
         root.addView(toggle("Και όταν καλώ εγώ άγνωστο αριθμό", "outgoing", false, sp));
+        root.addView(toggle("Και για αριθμούς που είναι στις επαφές (π.χ. για δοκιμή)", "contactsToo", false, sp));
         root.addView(toggle("Με φωνή: να ρωτάει και για ραντεβού", "askAppt", true, sp));
         root.addView(toggle("Δυνατή φωνή (ανεβάζει την ένταση όσο ρωτάει)", "loud", true, sp));
 
@@ -187,6 +188,7 @@ public class SettingsActivity extends Activity {
         return "Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL
                 + " | τρόπος=" + CallReceiver.mode(c)
                 + " | ενεργή=" + c.getSharedPreferences(CallReceiver.SETTINGS, MODE_PRIVATE).getBoolean("enabled", true)
+                + " | και επαφές=" + CallReceiver.contactsToo(c)
                 + " | άδειες που λείπουν=" + missing(c).size()
                 + " | πάνω από εφαρμογές=" + Settings.canDrawOverlays(c)
                 + " | πλήρης οθόνη=" + CallReceiver.canFullScreen(c);
