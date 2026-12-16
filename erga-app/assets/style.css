@@ -254,3 +254,4 @@ main.slide-l { animation: slideL .2s ease-out; } main.slide-r { animation: slide
 .mrow .fa { white-space: nowrap; font-weight: 700; }
 .msep { border-top: 1px solid var(--line); margin: 6px 0; }
 .hrow[data-a] { cursor: pointer; }
+#wdates .row:only-child .wdel { display: none; }
