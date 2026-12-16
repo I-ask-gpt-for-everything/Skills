@@ -247,3 +247,10 @@ main.slide-l { animation: slideL .2s ease-out; } main.slide-r { animation: slide
 .hrow .grow { flex: 1 1 auto; min-width: 0; }
 .hrow > span:last-child, .hrow b { white-space: nowrap; margin-left: auto; }
 .hrow.pay { color: var(--ok); }
+.quick.q3 .btn:last-child { grid-column: 1 / -1; }
+.quick.q3 .btn b { font-size: 1.5rem; }
+.mrow { display: flex; gap: 8px; align-items: baseline; padding: 5px 2px; }
+.mrow .grow { flex: 1 1 auto; min-width: 0; }
+.mrow .fa { white-space: nowrap; font-weight: 700; }
+.msep { border-top: 1px solid var(--line); margin: 6px 0; }
+.hrow[data-a] { cursor: pointer; }
