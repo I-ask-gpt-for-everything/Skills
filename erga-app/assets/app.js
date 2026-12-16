@@ -142,6 +142,13 @@ function load() {
     if (!pt && w.name) { pt = { id: uid(), name: w.name }; d.partners.push(pt); }
     if (pt) w.pid = pt.id;
   }
+  // «Μισή μέρα» δεν υπάρχει πια: το μεροκάματο γράφεται με το ποσό του (μισό ποσό, φανερό και διορθώσιμο).
+  for (const p of d.projects) for (const e of p.work || []) if (e.half) {
+    e.wages ||= {};
+    for (const id of e.who) { const w = p.finance.workers.find(x => x.id === id), r = num(e.wages[id] || w?.wage);
+      if (r) e.wages[id] = String(Math.round(r * 50) / 100); }
+    e.half = false;
+  }
   return d;
 }
 function save() {
@@ -716,7 +723,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα 1.21</div>`;
+  <div class="mute small" style="text-align:center">Έργα 1.22</div>`;
 }
 
 /* ---------- project ---------- */
@@ -978,7 +985,7 @@ function gWorkersCard(p) {
     const ew = id => p.work.find(y => y.id === id);
     return `<div class="frow"><div data-a="toggleCat" data-k="w:${w.id}">
         <div class="row"><div class="grow"><b>${esc(w.name)}</b></div><div>${open ? '▴' : '▾'}</div></div>
-        <div class="mrow small"><div class="grow">Δούλεψε ${dayN(c.n)}</div><div class="fa">${money(c.due)}</div></div>
+        <div class="mrow small"><div class="grow">${wageN(c.n)}</div><div class="fa">${money(c.due)}</div></div>
         <div class="mrow small"><div class="grow">Πληρώθηκε</div><div class="fa" style="color:var(--ok)">${money(c.paid)}</div></div>
         <div class="mrow small"><div class="grow">Χρωστάω</div><div class="fa" style="color:${c.owed > 0.005 ? 'var(--warn)' : 'var(--mute)'}">${c.owed > 0.005 ? money(c.owed) : '—'}</div></div></div>
       ${open ? `<div style="margin-top:6px">${ev.map(r => r.i
@@ -989,7 +996,7 @@ function gWorkersCard(p) {
   };
   return `<div class="card"><h3><span class="sp">👷 Εργάτες</span></h3>
     ${ws.map(one).join('') || '<div class="mute">Κανένα μεροκάματο ακόμη.</div>'}
-    ${ws.length > 1 ? `<div class="frow tot"><div class="mrow"><div class="grow">Σύνολο · ${dayN(tot.n)}</div><div class="fa">${money(tot.due)}</div></div>
+    ${ws.length > 1 ? `<div class="frow tot"><div class="mrow"><div class="grow">Σύνολο · ${wageN(tot.n)}</div><div class="fa">${money(tot.due)}</div></div>
       ${tot.owed > 0.005 ? `<div class="mrow"><div class="grow">Χρωστάω</div><div class="fa" style="color:var(--warn)">${money(tot.owed)}</div></div>` : ''}</div>` : ''}
     <div class="mute small" style="margin-top:6px">Πάτα έναν εργάτη για τις μέρες του. Καταχώριση και πληρωμή: Έργο → «👷 Μεροκάματα».</div></div>`;
 }
@@ -1178,6 +1185,7 @@ function lastWage(pid) {
 }
 // Μεροκάματα: το ΜΟΝΟ σημείο όπου γράφονται και διορθώνονται μεροκάματα και πληρωμές εργατών.
 // Τα «Χρήματα» τα δείχνουν μόνο (συγκεντρωτικά ανά εργάτη).
+const wageN = n => { const t = String(Math.round(n * 100) / 100).replace('.', ','); return n === 1 ? '1 μεροκάματο' : t + ' μεροκάματα'; };
 function wageRows(p) {
   const R = [];
   for (const w of p.finance.workers) for (const r of workerLedger(p, w)) {
@@ -1192,7 +1200,7 @@ function wagesSheet(p) {
   openSheet(`<h2><span>👷 Μεροκάματα</span><button data-a="close">✕</button></h2>
     <button class="btn" data-a="addWork" style="width:100%;padding:14px;font-size:1.15rem">＋ Νέο μεροκάματο</button>
     ${owe.length ? `<div class="group">Χρωστάω</div>${owe.map(({ w, c }) => `<div class="item"><div class="row wrap"><div class="grow"><b>${esc(w.name)}</b>
-        <div class="mute small">${dayN(c.n)} · ${money(c.due)} · πληρώθηκαν ${money(c.paid)}</div></div>
+        <div class="mute small">${wageN(c.n)} · ${money(c.due)} · πληρώθηκαν ${money(c.paid)}</div></div>
         <button class="btn sm" data-a="payWorker" data-w="${w.id}">💶 Πλήρωσα ${money(c.owed)}</button></div></div>`).join('')}` : ''}
     ${rows.length ? `<div class="group">Όλα · πάτα για αλλαγή</div>${rows.map(x => `<div class="item" ${x.e ? `data-a="editWork" data-id="${x.e.id}"` : `data-a="editWorkDay" data-w="${x.w.id}" data-id="${x.r.id}"`} style="padding:8px 10px">
         <div class="row"><div class="grow"><b>${esc(x.w.name)}</b> <span class="mute">${shortDate(x.date)}</span></div><div class="t">${money(x.r.cost)}</div></div>
@@ -1230,7 +1238,6 @@ function workForm(p, e, stageK, preset) {
         <div class="mute small" style="margin-top:4px">Αν δεν τσεκάρεις «πληρώθηκε», τα Χρήματα δείχνουν ότι του χρωστάς.</div></div>`,
     extra: `<datalist id="wTasks">${tasks.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
       <div id="wmoreX"><button type="button" class="btn alt sm" id="wdAdd">＋ Ίδια δουλειά και άλλη μέρα</button>
-        <label class="f cb"><input type="checkbox" id="whalf" ${e.half ? 'checked' : ''}><span>Μισή μέρα</span></label>
         <label class="f"><span>Σημείωση</span><textarea id="wnote">${esc(e.note || '')}</textarea></label></div>`,
     onSave: d => {
       const dates = [...new Set([...document.querySelectorAll('#wdates .wdate')].map(x => x.value).filter(Boolean))].sort();
@@ -1243,7 +1250,7 @@ function workForm(p, e, stageK, preset) {
       let nb = BUILD.find(b => stLabel(b) === d.stage) || sb;
       const task = (d.task || '').trim();
       if (nb === sb && task) nb = BUILD.find(b => b.tasks.some(t => plain(t) === plain(task))) || nb;
-      const half = $('#whalf').checked, n = dates.length * (half ? 0.5 : 1);
+      const half = false, n = dates.length;
       const who = [], wages = {}, paid = [];
       for (const row of checked) {
         let id = row.querySelector('.pk input').value; const wage = row.querySelector('.wwage').value.trim().replace(',', '.');
@@ -1386,17 +1393,12 @@ function potFinanceSec(p) {
 // Ένας εργαζόμενος ανά έργο: από τους «Συνεργάτες», ημερομίσθιο, μέρες (η καθεμιά μπορεί να έχει δικό της ποσό), παρατηρήσεις.
 // Οι πληρωμές του είναι έξοδα «Εργατικά» με wid, οπότε φαίνονται και στις Κινήσεις.
 // Κάθε ημερομηνία πληρώνεται μία φορά (ή μισή), είτε γράφτηκε στον εργαζόμενο είτε σε μέρα εργασίας της Κατασκευής.
+// Κάθε μεροκάματο μετράει μόνο του, με το ποσό που γράφτηκε (δεν ενώνονται μεροκάματα της ίδιας μέρας).
 function workerLedger(p, w) {
-  const rows = w.days.map(d => ({ date: d.date, frac: 1, wage: d.wage, id: d.id, src: 'day', note: d.note }));
-  for (const e of p.work || []) if (e.who.includes(w.id)) for (const dt of e.dates) rows.push({ date: dt, frac: e.half ? 0.5 : 1, id: e.id, src: 'work', stage: e.stage, task: e.task, rate: (e.wages || {})[w.id] });
-  const by = new Map(); for (const r of rows) { if (!by.has(r.date)) by.set(r.date, []); by.get(r.date).push(r); }
-  const out = [];
-  for (const rs of by.values()) {
-    const sum = rs.reduce((s, r) => s + r.frac, 0), fr = Math.min(1, sum);
-    const manual = rs.find(r => r.src === 'day' && num(r.wage));
-    const own = rs.find(r => num(r.rate));   // μεροκάματο γραμμένο σε μέρα εργασίας
-    const amount = manual ? num(manual.wage) : num(own ? own.rate : w.wage) * fr;
-    for (const r of rs) out.push({ ...r, share: fr * r.frac / sum, cost: amount * r.frac / sum });
+  const out = w.days.map(d => ({ date: d.date, frac: 1, share: 1, wage: d.wage, id: d.id, src: 'day', note: d.note, cost: num(d.wage) || num(w.wage) }));
+  for (const e of p.work || []) if (e.who.includes(w.id)) for (const dt of e.dates) {
+    const frac = e.half ? 0.5 : 1, rate = (e.wages || {})[w.id];
+    out.push({ date: dt, frac, share: frac, id: e.id, src: 'work', stage: e.stage, task: e.task, rate, cost: num(rate || w.wage) * frac });
   }
   return out.sort(byDateAsc);
 }
