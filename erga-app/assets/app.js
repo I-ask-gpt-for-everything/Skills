@@ -574,7 +574,7 @@ window.goBack = function () {
 /* ---------- rendering ---------- */
 function render(scrollTop) {
   const v = cur();
-  const html = v.view === 'sub' ? subView(v) : v.view === 'partners' ? partnersView() : v.view === 'partner' ? partnerView(v) : v.view === 'project' ? projectView(v) : homeView(v);
+  const html = v.view === 'sub' ? subView(v) : v.view === 'partners' ? partnersView() : v.view === 'overview' ? overviewView() : v.view === 'partner' ? partnerView(v) : v.view === 'project' ? projectView(v) : homeView(v);
   $('#app').innerHTML = html;
   // The bottom tabs grow with the phone's font size: keep the ＋ button and the last item above them.
   const tabs = $('.tabs');
@@ -630,6 +630,7 @@ function projectsTab() {
   return `<input class="search" placeholder="Αναζήτηση πελάτη, περιοχής…" value="${esc(ui.q)}" data-in="q">
     ${ui.archive ? '<div class="group">Αρχείο · ολοκληρωμένα έργα</div>' : ''}
     ${ui.kind === 'pot' && !ui.archive ? '<div class="btns"><button class="btn" data-a="quickPot">⚡ Γρήγορη προσφορά</button></div>' : ''}
+    ${ui.kind === 'garden' && !ui.archive && mine.length ? '<div class="btns"><button class="btn alt" data-a="overview">📊 Μέρες & εργάτες (συγκεντρωτικό)</button></div>' : ''}
     ${items || (ui.archive ? '<div class="empty">Το αρχείο είναι άδειο.</div>' : '') || (ui.kind === 'pot'
       ? `<div class="empty">Καμία παραγγελία φυτοδοχείων.<br><br><button class="btn" data-a="newProject">＋ Νέα παραγγελία</button></div>`
       : ui.kind === 'study' ? `<div class="empty">Καμία μελέτη.<br><br><button class="btn" data-a="newProject">＋ Νέα μελέτη</button></div>`
@@ -723,7 +724,7 @@ function settingsTab() {
     2. Μοιράσου κείμενο ή στιγμιότυπα από Viber/Gmail/συλλογή προς «Έργα» και μπαίνουν στην «Επικοινωνία» του έργου.<br>
     Αν συνδέσεις το Gmail στην εφαρμογή Claude, ο Claude μπορεί να ψάξει και μόνος του τα email του πελάτη.<br>
     3. Όταν ο Claude δώσει ενημερωμένο ΕΡΓΟ.md, το εισάγεις από εδώ.</div></div>
-  <div class="mute small" style="text-align:center">Έργα 1.23</div>`;
+  <div class="mute small" style="text-align:center">Έργα 1.24</div>`;
 }
 
 /* ---------- project ---------- */
@@ -1738,6 +1739,54 @@ function partnerView(v) {
     ${pt.notes ? `<div class="card mute" style="white-space:pre-wrap">${esc(pt.notes)}</div>` : ''}
     ${list.sort((a, b) => (b.c.owed > 0.005) - (a.c.owed > 0.005) || ((b.c.L.at(-1) || {}).date || '').localeCompare((a.c.L.at(-1) || {}).date || '')).map(proj1).join('')
       || '<div class="empty">Δεν έχει δουλέψει ακόμη σε έργο.<br>Μπαίνει από τη «Μέρα δουλειάς».</div>'}
+  </main>`;
+}
+// Συγκεντρωτικό ενεργών έργων: μέρες δουλειάς ανά κήπο, εργάτες με μεροκάματα, κόστος, οφειλή.
+const m0 = v => Math.round(v * 100) % 100 ? money(v) : fmtN(v, 0) + ' €';
+function overviewData() {
+  const active = db.projects.filter(p => !p.archived);
+  const projs = [], people = new Map();
+  for (const p of active) {
+    const dates = new Set(), row = { p, days: 0, n: 0, cost: 0, owed: 0 };
+    for (const w of p.finance.workers) {
+      const c = workerCalc(p, w); if (!c.n && !c.paid) continue;
+      c.L.forEach(r => dates.add(r.date)); row.n += c.n; row.cost += c.due; row.owed += Math.max(0, c.owed);
+      const pt = workerPartner(w), key = pt.id || 'n:' + w.name;
+      const x = people.get(key) || { key, pt, name: pt.name || w.name, n: 0, due: 0, paid: 0, projs: new Set() };
+      x.n += c.n; x.due += c.due; x.paid += c.paid; if (c.n) x.projs.add(p.id); people.set(key, x);
+    }
+    for (const e of p.work || []) e.dates.forEach(d => dates.add(d));   // και μέρες χωρίς εργάτη
+    row.days = dates.size;
+    if (p.kind === 'garden' || row.days) projs.push(row);
+  }
+  projs.sort((a, b) => b.days - a.days || a.p.name.localeCompare(b.p.name, 'el'));
+  const ws = [...people.values()].map(x => ({ ...x, owed: x.due - x.paid })).sort((a, b) => b.due - a.due || a.name.localeCompare(b.name, 'el'));
+  const sum = (L, k) => L.reduce((s, x) => s + x[k], 0);
+  return { projs, ws, tp: { days: sum(projs, 'days'), n: sum(projs, 'n'), cost: sum(projs, 'cost') },
+    tw: { n: sum(ws, 'n'), due: sum(ws, 'due'), paid: sum(ws, 'paid'), owed: ws.reduce((s, x) => s + Math.max(0, x.owed), 0) } };
+}
+function overviewView() {
+  const { projs, ws, tp, tw } = overviewData();
+  const nn = n => fmtN(n, Number.isInteger(n) ? 0 : 1);
+  const owe = v => v > 0.005 ? `<span style="color:var(--warn);font-weight:700">${m0(v)}</span>` : '<span class="mute">—</span>';
+  return `<div class="stick"><header class="top"><button class="ib" data-a="back">←</button><h1>Συγκεντρωτικό<small>ενεργά έργα</small></h1></header></div>
+  <main>
+    <div class="card"><h3><span class="sp">🌿 Μέρες ανά κήπο</span></h3>
+      <div class="tbl t3 th"><span></span><span>Μέρες</span><span>Μεροκ.</span><span>Κόστος</span></div>
+      ${projs.map(r => `<div class="tbl t3 tr" data-a="pWages" data-id="${r.p.id}"><b class="nm">${KINDS[r.p.kind][0]} ${esc(r.p.name)}</b>
+          <span>${r.days || '—'}</span><span>${r.n ? nn(r.n) : '—'}</span><span>${r.cost ? m0(r.cost) : '—'}</span>
+          ${r.owed > 0.005 ? `<span class="nm small" style="color:var(--warn)">οφειλή σε εργάτες ${m0(r.owed)}</span>` : ''}</div>`).join('')
+        || '<div class="mute">Κανένα ενεργό έργο.</div>'}
+      ${projs.length > 1 ? `<div class="tbl t3 tr tot"><b class="nm">Σύνολο</b><span>${tp.days}</span><span>${nn(tp.n)}</span><span>${m0(tp.cost)}</span></div>` : ''}
+      <div class="mute small" style="margin-top:6px">Μέρες = διαφορετικές ημερομηνίες με δουλειά. Πάτα έναν κήπο για τα μεροκάματά του.</div></div>
+    <div class="card"><h3><span class="sp">👷 Εργάτες</span></h3>
+      <div class="tbl t3 th"><span></span><span>Μεροκ.</span><span>Κόστος</span><span>Οφειλή</span></div>
+      ${ws.map(x => `<div class="tbl t3 tr" ${x.pt.id ? `data-a="partner" data-id="${x.pt.id}"` : ''}><b class="nm">${esc(x.name)}</b>
+          <span>${nn(x.n)}</span><span>${m0(x.due)}</span>${owe(x.owed)}
+          <span class="nm small mute">${x.projs.size} ${x.projs.size === 1 ? 'έργο' : 'έργα'} · πληρώθηκαν ${m0(x.paid)}</span></div>`).join('')
+        || '<div class="mute">Κανένα μεροκάματο σε ενεργό έργο.</div>'}
+      ${ws.length > 1 ? `<div class="tbl t3 tr tot"><b class="nm">Σύνολο</b><span>${nn(tw.n)}</span><span>${m0(tw.due)}</span>${owe(tw.owed)}</div>` : ''}
+      <div class="mute small" style="margin-top:6px">Πάτα έναν εργάτη για όλο το ιστορικό του.</div></div>
   </main>`;
 }
 function partnersView() {
@@ -2920,6 +2969,7 @@ function act(a, ds = {}) {
     case 'fromContacts': loadContacts('client'); break;
     case 'syncContacts': if (NATIVE) loadContacts('sync'); break;
     case 'partners': go({ view: 'partners' }); break;
+    case 'overview': go({ view: 'overview' }); break;
     case 'partner': go({ view: 'partner', id: ds.id }); break;
     case 'openFin': go({ view: 'project', id: ds.id, sec: 'finance' }); break;
     case 'pWages': { const q = proj(ds.id); go({ view: 'project', id: ds.id, sec: 'info' }); if (q.kind === 'garden') wagesSheet(q); break; }

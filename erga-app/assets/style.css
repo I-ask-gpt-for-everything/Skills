@@ -256,3 +256,12 @@ main.slide-l { animation: slideL .2s ease-out; } main.slide-r { animation: slide
 .hrow[data-a] { cursor: pointer; }
 #wdates .row:only-child .wdel { display: none; }
 .btn.owe { background: #fde4d0; color: #a3461a; border: 1px solid #f2b48c; box-shadow: none; }
+/* Συγκεντρωτικό: όνομα σε δική του γραμμή, από κάτω τρεις στήλες. */
+.tbl.t3 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr); column-gap: 8px; align-items: baseline; }
+.tbl.t3 > :nth-child(1) { grid-column: 1 / -1; }
+.tbl.t3 > span:not(.nm) { text-align: right; white-space: nowrap; }
+.tbl.t3 > .nm { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.tbl.th { color: var(--mute); font-size: .85rem; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.tbl.th > :nth-child(1) { display: none; }
+.tbl.tr { padding: 8px 2px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.tbl.tr.tot { border-bottom: 0; border-top: 2px solid var(--ink); cursor: default; }
